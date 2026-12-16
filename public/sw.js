@@ -1,5 +1,5 @@
-const CACHE_NAME = "jalsetu-v1";
-const PRECACHE = ["/", "/model.json"];
+const CACHE_NAME = "jalsetu-v2";
+const PRECACHE = ["/"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(

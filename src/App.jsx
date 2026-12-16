@@ -1,11 +1,9 @@
-import { useState, useEffect, useCallback, useRef, memo } from "react";
-import {
-  BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer,
-  LineChart, Line, ReferenceLine, CartesianGrid,
-} from "recharts";
-import HelpModal from "./components/HelpModal";
+import { useState, useEffect, useCallback, useRef, memo, lazy, Suspense } from "react";
 import LocationPicker from "./components/LocationPicker";
-import { generatePDFReport } from "./utils/generatePDF";
+
+// Heavy / rarely-needed modules are loaded on demand to keep the initial bundle small.
+const HelpModal = lazy(() => import("./components/HelpModal"));
+const MonthlyCharts = lazy(() => import("./components/MonthlyCharts"));
 
 // ─── PALETTE ──────────────────────────────────────────────────────────────────
 const C = {
@@ -458,20 +456,6 @@ function ScoreMeter({ score }) {
         <div style={{ fontSize:"1.3rem", fontFamily:"'Barlow Condensed', sans-serif", fontWeight:700, color }}>{label}</div>
         <div style={{ fontSize:"0.65rem", color:"#94a3b8" }}>Score: {score} / 100</div>
       </div>
-    </div>
-  );
-}
-
-function CustomTooltip({ active, payload, label }) {
-  if (!active || !payload?.length) return null;
-  return (
-    <div style={{ background:C.pureWhite, border:`1px solid ${C.lightBorder}`, borderRadius:"8px", padding:"0.7rem 1rem", boxShadow:"0 4px 16px rgba(15,76,129,0.12)" }}>
-      <div style={{ fontSize:"0.7rem", color:C.structGrey, marginBottom:"0.3rem", fontWeight:600 }}>{label}</div>
-      {payload.map(p => (
-        <div key={p.name} style={{ fontSize:"0.78rem", color:p.color, display:"flex", justifyContent:"space-between", gap:"1.2rem" }}>
-          <span>{p.name}</span><strong>{p.value} m³</strong>
-        </div>
-      ))}
     </div>
   );
 }
@@ -937,73 +921,13 @@ function ResultsPanel({ isMobile, derived }) {
 
       {/* Charts */}
       {activeTab === "charts" && (
-        <>
-          <div style={{ display:"grid", gridTemplateColumns: isMobile ? "1fr" : "1fr 1fr", gap:"0.85rem", marginBottom:"0.85rem" }}>
-            <div style={{ background:C.pureWhite, border:`1px solid ${C.lightBorder}`, borderRadius:"10px", padding:"1.1rem 1.2rem", boxShadow:"0 1px 4px rgba(15,76,129,0.06)" }}>
-              <SecTitle>Monthly Runoff — After First-Flush (m³)</SecTitle>
-              <ResponsiveContainer width="100%" height={180}>
-                <BarChart data={monthlyRunoff} margin={{ top:4, right:4, bottom:0, left:-14 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke={C.lightBorder} vertical={false} />
-                  <XAxis dataKey="month" tick={{ fill:C.structGrey, fontSize:10 }} axisLine={false} tickLine={false} />
-                  <YAxis tick={{ fill:C.structGrey, fontSize:9 }} axisLine={false} tickLine={false} />
-                  <Tooltip content={<CustomTooltip />} />
-                  <Bar dataKey="runoff" name="Runoff" fill={C.rainfallBlue} radius={[3,3,0,0]} />
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
-            <div style={{ background:C.pureWhite, border:`1px solid ${C.lightBorder}`, borderRadius:"10px", padding:"1.1rem 1.2rem", boxShadow:"0 1px 4px rgba(15,76,129,0.06)" }}>
-              <SecTitle>Water Balance — WSE Model (m³)</SecTitle>
-              <ResponsiveContainer width="100%" height={180}>
-                <LineChart data={waterBalance} margin={{ top:4, right:4, bottom:0, left:-14 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke={C.lightBorder} />
-                  <XAxis dataKey="month" tick={{ fill:C.structGrey, fontSize:10 }} axisLine={false} tickLine={false} />
-                  <YAxis tick={{ fill:C.structGrey, fontSize:9 }} axisLine={false} tickLine={false} />
-                  <Tooltip content={<CustomTooltip />} />
-                  <ReferenceLine y={0} stroke={C.lightBorder} />
-                  <Line type="monotone" dataKey="inflow"  name="Inflow"  stroke={C.rainfallBlue}  strokeWidth={2} dot={false} />
-                  <Line type="monotone" dataKey="demand"  name="Demand"  stroke={C.soilAmber}     strokeWidth={2} dot={false} strokeDasharray="5 3" />
-                  <Line type="monotone" dataKey="storage" name="Storage" stroke={C.rechargeGreen} strokeWidth={2} dot={false} />
-                  <Line type="monotone" dataKey="deficit" name="Deficit" stroke={C.overflowRed}   strokeWidth={1.5} dot={false} strokeDasharray="3 2" />
-                </LineChart>
-              </ResponsiveContainer>
-              <div style={{ display:"flex", gap:"1rem", marginTop:"0.5rem", paddingTop:"0.5rem", borderTop:`1px solid ${C.lightBorder}`, flexWrap:"wrap" }}>
-                {[["Inflow",C.rainfallBlue],["Demand",C.soilAmber],["Storage",C.rechargeGreen],["Deficit",C.overflowRed]].map(([l,col]) => (
-                  <div key={l} style={{ display:"flex", alignItems:"center", gap:"0.35rem", fontSize:"0.65rem", color:C.structGrey }}>
-                    <div style={{ width:"14px", height:"2.5px", background:col, borderRadius:"1px" }} />{l}
-                  </div>
-                ))}
-              </div>
-            </div>
+        <Suspense fallback={
+          <div style={{ background:C.pureWhite, border:`1px solid ${C.lightBorder}`, borderRadius:"10px", padding:"2rem", textAlign:"center", color:C.structGrey, fontSize:"0.75rem" }}>
+            Loading charts…
           </div>
-          <div style={{ background:C.pureWhite, border:`1px solid ${C.lightBorder}`, borderRadius:"10px", overflow:"hidden", boxShadow:"0 1px 4px rgba(15,76,129,0.06)" }}>
-            <div style={{ padding:"0.85rem 1.1rem", borderBottom:`1px solid ${C.lightBorder}` }}>
-              <SecTitle color={C.hydroBlue}>Monthly Water Balance Table</SecTitle>
-            </div>
-            <div style={{ overflowX:"auto" }}>
-              <table style={{ width:"100%", borderCollapse:"collapse", fontSize:"0.72rem", fontFamily:"'IBM Plex Mono', monospace" }}>
-                <thead>
-                  <tr style={{ background:C.panelGrey }}>
-                    {["Month","Inflow m³","Demand m³","Storage m³","Deficit m³","Met m³"].map(h => (
-                      <th key={h} style={{ padding:"0.55rem 0.85rem", textAlign:"right", color:C.structGrey, fontSize:"0.65rem", fontWeight:600, letterSpacing:"0.05em", whiteSpace:"nowrap", textTransform:"uppercase" }}>{h}</th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {waterBalance.map((row, i) => (
-                    <tr key={row.month} style={{ background: i%2===0 ? C.pureWhite : C.panelGrey }}>
-                      <td style={{ padding:"0.45rem 0.85rem", color:C.graphite, fontWeight:600 }}>{row.month}</td>
-                      <td style={{ padding:"0.45rem 0.85rem", textAlign:"right", color:C.rainfallBlue }}>{row.inflow}</td>
-                      <td style={{ padding:"0.45rem 0.85rem", textAlign:"right", color:C.soilAmber }}>{row.demand}</td>
-                      <td style={{ padding:"0.45rem 0.85rem", textAlign:"right", color:C.rechargeGreen }}>{row.storage}</td>
-                      <td style={{ padding:"0.45rem 0.85rem", textAlign:"right", color: row.deficit>0 ? C.overflowRed : C.structGrey }}>{row.deficit}</td>
-                      <td style={{ padding:"0.45rem 0.85rem", textAlign:"right", color:C.hydroBlue }}>{row.met}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </>
+        }>
+          <MonthlyCharts monthlyRunoff={monthlyRunoff} waterBalance={waterBalance} isMobile={isMobile} />
+        </Suspense>
       )}
 
       {/* Design */}
@@ -1352,7 +1276,9 @@ export default function JalSetuV6() {
   };
 
   // ── PDF Export (wires ML prediction into the report) ────────────────────────
-  const handleExportPDF = useCallback(() => {
+  const handleExportPDF = useCallback(async () => {
+    // jsPDF is heavy (~600 KB of chunks) — only load it when the report is requested.
+    const { generatePDFReport } = await import("./utils/generatePDF");
     const topShap = mlResult?.explanation?.volume_waterfall?.slice(0, 8) || [];
     const probs = mlResult?.structure?.probabilities || {};
     const mlPrediction = mlResult
@@ -1397,7 +1323,11 @@ export default function JalSetuV6() {
   return (
     <div style={{ minHeight:"100vh", background:C.mistWhite, fontFamily:"'IBM Plex Mono', monospace", color:C.graphite }}>
       <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=IBM+Plex+Mono:wght@300;400;500;600&display=swap" rel="stylesheet" />
-      <HelpModal open={showHelp} onClose={() => setShowHelp(false)} />
+      {showHelp && (
+        <Suspense fallback={null}>
+          <HelpModal open={showHelp} onClose={() => setShowHelp(false)} />
+        </Suspense>
+      )}
       <style>{`
         *, *::before, *::after { box-sizing: border-box; }
         input, select, button { font-family: 'IBM Plex Mono', monospace; }
