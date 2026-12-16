@@ -1,0 +1,30 @@
+column,type,source,description,range_or_levels
+site_id,categorical,generated,Unique row key: {district}_{year}_{building_index} (location + time period),6536 levels
+district,categorical,config.STATIONS,District headquarters name,49 levels
+state,categorical,config.STATIONS,State,23 levels
+region,categorical,config.STATIONS,"Climate/terrain region → drives soil, slope, seasonal and regional-offset sampling",8 levels
+year,integer,rainfall API,Calendar year of the rainfall record (2005–2021),0 – 2021
+lat,continuous,config.STATIONS,Station latitude (degrees N),8.5241 – 31.634
+lon,continuous,config.STATIONS,Station longitude (degrees E),70.8022 – 93.9368
+rainfall_mm,continuous,Open-Meteo / IMD 30yr normal,Annual rainfall total (mm/yr). REAL data where network available.,150 – 5106.8
+seasonality_index,continuous,derived from monthly rainfall,Fraction of annual rain in the 3 wettest consecutive months (0.3–0.9). Higher = more monsoon-concentrated → higher overflow losses.,0.329 – 0.995
+imd_normal_mm,continuous,IMD 30-yr normal table,IMD normal annual rainfall for station (fallback reference only),
+rain_source,categorical,pipeline,Data provenance: 'open-meteo' (fetched) or 'IMD-normal-30yr' (fallback),2 levels
+total_area_m2,continuous,synthetic (config ranges),"Total roof catchment area (m²), log-normal 20–800 m²",23 – 714.7
+roof_material,categorical,synthetic (region-weighted),Roof material key matching IS:15797 runoff-coefficient categories,8 levels
+runoff_coeff_C,continuous,IS:15797 / literature,Runoff coefficient C of the roof material (0.50–0.90). Core physics input.,0.5 – 0.9
+first_flush_pct,continuous,synthetic (IS:15797 5.2),"First-flush diversion loss (% of annual runoff), β-distributed 5–15%",7 – 14.9
+soil_type,categorical,synthetic (NBSS&LUP / CGWB classes),Soil type key (7 classes) used to assign infiltration rate,7 levels
+soil_k_mmhr,continuous,NBSS&LUP / CGWB,"Soil vertical infiltration rate k (mm/hr), 0.01–15 log-uniform noise",0.01 – 15
+gw_depth_m,continuous,CGWB aquifer maps,"Depth to groundwater below ground level (m), region-profiled log-normal 2–50 m",3 – 32.1
+slope_pct,continuous,synthetic (terrain beta),"Ground slope (%), β-distributed from region terrain, 0–25%",0.1 – 12.4
+population,integer,synthetic (log-normal),Building occupants (2–500),2 – 194
+building_type,categorical,synthetic (IS:1172 types),6 building categories; sets typical LPCD water demand,6 levels
+lpcd,continuous,IS:1172,Per-capita daily water demand (litres/person/day),30 – 340
+dry_months,integer,synthetic (region),Count of dry months in the year (4–10 by region),1 – 10
+roof_age_yr,continuous,synthetic,Roof age in years (0–35) → degradation factor in deviation model,0.0449158 – 34.9304
+physics_harvest_m3,continuous TARGET,physics engine,V = R×A×C×(1−FF)/1000 (m³/yr) — the fixed-C physics prediction,2.896 – 275.197
+observed_harvest_m3,continuous TARGET,physics + deviation model,Simulated observed harvest = physics × (1+soil+degradation+overflow+regional)×(1+ε). ML regressor target. The systematic residual ML should learn.,2.081 – 232.012
+deviation_pct,continuous,derived,Percent deviation applied (soil + degradation + overflow + regional); = (observed/physics − 1) before noise,-32.472 – -1.604
+recharge_score,continuous,CGWB scoring (mirrors v6 engine),Recharge suitability score 0–100: GW depth(30) + soil k(30) + rainfall(25) + slope(15),27.5 – 87.5
+structure_label,categorical TARGET,CGWB rule-derived + 5% boundary flip,Recommended structure — 'storage_tank' | 'percolation_pit' | 'recharge_trench'. Classifier target.,3 levels

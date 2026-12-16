@@ -3,6 +3,9 @@ import {
   BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer,
   LineChart, Line, ReferenceLine, CartesianGrid,
 } from "recharts";
+import HelpModal from "./components/HelpModal";
+import LocationPicker from "./components/LocationPicker";
+import { generatePDFReport } from "./utils/generatePDF";
 
 // ─── PALETTE ──────────────────────────────────────────────────────────────────
 const C = {
@@ -53,6 +56,13 @@ const MONTHLY_DIST = [
   { month: "Sep", share: 0.210 }, { month: "Oct", share: 0.120 },
   { month: "Nov", share: 0.030 }, { month: "Dec", share: 0.017 },
 ];
+
+// ───────────────────────────────────────────────────────────────────────────────
+// ML Integration (Objective 5) — FastAPI backend serving the trained models.
+// Run `uvicorn ml.app:app --port 8000` to enable ML predictions + SHAP.
+const ML_API = "http://localhost:8000/api";
+const SEASONALITY_IDX =
+  MONTHLY_DIST.map(m => m.share).sort((a, b) => b - a).slice(0, 3).reduce((s, x) => s + x, 0);
 
 const GW_ZONES = {
   "Amravati":   { depth: 12, aquifer: "Basalt",   recharge: "Moderate" },
@@ -377,7 +387,7 @@ const RoofBlockRow = memo(function RoofBlockRow({ blockId, initialLength, initia
       {/* Strip */}
       <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", background:C.panelGrey, borderRadius:"7px", padding:"0.5rem 0.75rem", fontSize:"0.72rem", gap:"0.5rem", flexWrap:"wrap" }}>
         <span style={{ color:C.structGrey }}>Area: <strong style={{ color:C.hydroBlue }}>{area.toFixed(1)} m²</strong></span>
-        <span style={{ color:C.structGrey }}>C = <strong style={{ color:C.rechargeGreen }}>{coeff}</strong></span>
+        <span style={{ color:C.structGrey }}>Efficiency: <strong style={{ color:C.rechargeGreen }}>{coeff >= 0.8 ? "Excellent" : coeff >= 0.5 ? "Good" : "Low"}</strong></span>
       </div>
     </div>
   );
@@ -492,9 +502,9 @@ function StepBar({ step, steps, onStep }) {
 
 function Step1Panel({ district, setDistrict, rainfall, setRainfall, slope, setSlope,
   firstFlushPct, setFirstFlushPct, dryMonths, setDryMonths, customGW, setCustomGW,
-  gwInfo, rechargeColor, annualRunoff }) {
+  gwInfo, rechargeColor, annualRunoff, onLocationConfirm, isMobile }) {
 
-  // Stable commit handlers — these must NOT cause re-creation of StableInput
+  // Stable commit handlers
   const onRainfall   = useCallback((v) => setRainfall(v),   [setRainfall]);
   const onSlope      = useCallback((v) => setSlope(v),      [setSlope]);
   const onFF         = useCallback((v) => setFirstFlushPct(v), [setFirstFlushPct]);
@@ -503,63 +513,69 @@ function Step1Panel({ district, setDistrict, rainfall, setRainfall, slope, setSl
 
   return (
     <div>
-      <SecTitle icon="🌍">Site & Rainfall Data</SecTitle>
+      <SecTitle icon="📍">Where is your building?</SecTitle>
+
+      <LocationPicker onLocationConfirm={onLocationConfirm} isMobile={isMobile} />
+
+      <div style={{ fontSize: "0.68rem", color: C.structGrey, marginBottom: "1rem", textAlign: "center" }}>
+        — or enter details manually —
+      </div>
 
       <div style={fieldWrap}>
         <label style={labelStyle}>District</label>
         <StableSelect value={district} onChange={setDistrict} options={Object.keys(GW_ZONES)} />
-        <div style={noteStyle}>GW depth auto-loaded from CGWB database</div>
+        <div style={noteStyle}>Groundwater data auto-loaded for your district</div>
       </div>
 
       {district === "Custom" ? (
         <div style={fieldWrap}>
-          <label style={labelStyle}>Groundwater Depth (m BGL)</label>
+          <label style={labelStyle}>Groundwater Level</label>
           <StableInput key="customGW" initialValue={customGW} onCommit={onCustomGW} suffix="m" placeholder="e.g. 12" />
-          <div style={noteStyle}>From CGWB report or field measurement</div>
+          <div style={noteStyle}>How far below the surface is water? (in metres)</div>
         </div>
       ) : (
         <div style={{ background:`${C.hydroBlue}07`, border:`1px solid ${C.hydroBlue}18`, borderRadius:"9px", padding:"0.9rem 1rem", marginBottom:"1.15rem" }}>
-          <div style={{ fontSize:"0.62rem", color:C.structGrey, letterSpacing:"0.09em", textTransform:"uppercase", marginBottom:"0.55rem", fontWeight:700 }}>CGWB Data Loaded</div>
+          <div style={{ fontSize:"0.62rem", color:C.structGrey, letterSpacing:"0.09em", textTransform:"uppercase", marginBottom:"0.55rem", fontWeight:700 }}>📍 Auto-detected for {district}</div>
           <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr 1fr", gap:"0.45rem" }}>
-            <InfoChip label="Depth"    value={`${gwInfo.depth}m`}  color={C.hydroBlue} />
-            <InfoChip label="Aquifer"  value={gwInfo.aquifer}       color={C.aquiferTeal} />
+            <InfoChip label="Water Table"    value={`${gwInfo.depth}m`}  color={C.hydroBlue} />
+            <InfoChip label="Rock Type"  value={gwInfo.aquifer}       color={C.aquiferTeal} />
             <InfoChip label="Recharge" value={gwInfo.recharge}      color={rechargeColor} />
           </div>
         </div>
       )}
 
       <div style={fieldWrap}>
-        <label style={labelStyle}>Annual Rainfall (mm)</label>
-        <StableInput key="rainfall" initialValue={rainfall} onCommit={onRainfall} suffix="mm" placeholder="e.g. 870" />
-        <div style={noteStyle}>IMD / Open-Meteo 30-yr district average</div>
+        <label style={labelStyle}>Average Rainfall</label>
+        <StableInput key="rainfall" initialValue={rainfall} onCommit={onRainfall} suffix="mm/yr" placeholder="e.g. 870" />
+        <div style={noteStyle}>mm per year — auto-detected if you used location above</div>
       </div>
 
       <div style={fieldWrap}>
-        <label style={labelStyle}>Ground Slope (%)</label>
+        <label style={labelStyle}>Land Slope</label>
         <StableInput key="slope" initialValue={slope} onCommit={onSlope} suffix="%" placeholder="e.g. 2" />
-        <div style={noteStyle}>0–2% flat · 2–5% gentle · &gt;10% steep</div>
+        <div style={noteStyle}>Flat = 0-2% · Gentle slope = 2-5% · Steep = 10%+</div>
       </div>
 
       <div style={fieldWrap}>
-        <label style={labelStyle}>First-Flush Loss (%)</label>
+        <label style={labelStyle}>First Rain Washoff</label>
         <StableInput key="firstFlush" initialValue={firstFlushPct} onCommit={onFF} suffix="%" placeholder="e.g. 10" />
-        <div style={noteStyle}>Recommended 10% — see References tab</div>
+        <div style={noteStyle}>First rain cleans the roof — 10% is recommended</div>
       </div>
 
       <div style={fieldWrap}>
-        <label style={labelStyle}>Dry Season (months)</label>
+        <label style={labelStyle}>Months Without Rain</label>
         <StableInput key="dryMonths" initialValue={dryMonths} onCommit={onDryMonths} suffix="mo" placeholder="e.g. 8" />
-        <div style={noteStyle}>For dry-period tank sizing — GoI RWH Manual</div>
+        <div style={noteStyle}>Auto-set for your district — used for tank sizing</div>
       </div>
 
       <div style={{ background:`${C.aquiferTeal}0d`, border:`1px dashed ${C.aquiferTeal}40`, borderRadius:"9px", padding:"0.85rem 1rem" }}>
-        <div style={{ fontSize:"0.62rem", color:C.aquiferTeal, letterSpacing:"0.09em", textTransform:"uppercase", marginBottom:"0.4rem", fontWeight:700 }}>Live Preview</div>
+        <div style={{ fontSize:"0.62rem", color:C.aquiferTeal, letterSpacing:"0.09em", textTransform:"uppercase", marginBottom:"0.4rem", fontWeight:700 }}>💧 Live Preview</div>
         <div style={{ display:"flex", justifyContent:"space-between", fontSize:"0.8rem", marginBottom:"0.2rem" }}>
-          <span style={{ color:C.structGrey }}>Est. Annual Runoff</span>
-          <strong style={{ color:C.hydroBlue }}>{annualRunoff.toFixed(0)} m³</strong>
+          <span style={{ color:C.structGrey }}>Rainwater you can collect</span>
+          <strong style={{ color:C.hydroBlue }}>{annualRunoff.toFixed(0)} m³/year</strong>
         </div>
         <div style={{ display:"flex", justifyContent:"space-between", fontSize:"0.8rem" }}>
-          <span style={{ color:C.structGrey }}>First-flush deducted</span>
+          <span style={{ color:C.structGrey }}>First rain washoff deducted</span>
           <strong style={{ color:C.aquiferTeal }}>{firstFlushPct}% ✓</strong>
         </div>
       </div>
@@ -570,9 +586,9 @@ function Step1Panel({ district, setDistrict, rainfall, setRainfall, slope, setSl
 function Step2Panel({ roofBlocks, addBlock, onUpdate, onRemove, totalArea, weightedC, annualRunoff }) {
   return (
     <div>
-      <SecTitle icon="🏗️">Roof Catchment Blocks</SecTitle>
+      <SecTitle icon="🏠">Tell us about your roof</SecTitle>
       <div style={{ fontSize:"0.72rem", color:C.structGrey, marginBottom:"1rem", lineHeight:1.55, background:C.panelGrey, borderRadius:"7px", padding:"0.65rem 0.85rem" }}>
-        Enter each roof section separately. Different wings or levels of a building can be added as separate blocks.
+        Measure the outer edges of each roof section. Even rough estimates work fine — no need to be exact.
       </div>
 
       {roofBlocks.map((b, i) => (
@@ -591,12 +607,12 @@ function Step2Panel({ roofBlocks, addBlock, onUpdate, onRemove, totalArea, weigh
 
       {roofBlocks.length < 6 && (
         <button onClick={addBlock} style={{ width:"100%", padding:"0.65rem", background:`${C.aquiferTeal}10`, border:`1.5px dashed ${C.aquiferTeal}55`, borderRadius:"9px", color:C.aquiferTeal, fontFamily:"'IBM Plex Mono', monospace", fontSize:"0.8rem", cursor:"pointer", fontWeight:600, marginBottom:"0.9rem" }}>
-          + Add Roof Block ({roofBlocks.length}/6)
+          + Add Another Roof Section ({roofBlocks.length}/6)
         </button>
       )}
 
       <div style={{ background:`${C.hydroBlue}07`, border:`1px solid ${C.hydroBlue}18`, borderRadius:"9px", padding:"0.85rem 1rem" }}>
-        {[["Total Catchment Area", `${totalArea.toFixed(1)} m²`, C.hydroBlue], ["Weighted Avg. C", weightedC.toFixed(3), C.rechargeGreen], ["Est. Annual Runoff", `${annualRunoff.toFixed(1)} m³`, C.monsoonBlue]].map(([k, v, col]) => (
+        {[["Total Roof Area", `${totalArea.toFixed(1)} m²`, C.hydroBlue], ["Roof Efficiency", `${(weightedC * 100).toFixed(0)}%`, C.rechargeGreen], ["Rainwater Collected", `${annualRunoff.toFixed(1)} m³/year`, C.monsoonBlue]].map(([k, v, col]) => (
           <div key={k} style={{ display:"flex", justifyContent:"space-between", fontSize:"0.8rem", marginBottom:"0.25rem" }}>
             <span style={{ color:C.structGrey }}>{k}</span>
             <strong style={{ color:col }}>{v}</strong>
@@ -608,48 +624,49 @@ function Step2Panel({ roofBlocks, addBlock, onUpdate, onRemove, totalArea, weigh
 }
 
 function Step3Panel({ buildingType, setBuildingType, population, setPopulation, customLPCD, setCustomLPCD,
-  lpcd, nonPotablePct, dailyDemand, annualDemand, supplyRatio }) {
+  _lpcd, _nonPotablePct, dailyDemand, annualDemand, supplyRatio }) {
   const onPop = useCallback((v) => setPopulation(v), [setPopulation]);
   const onLPCD = useCallback((v) => setCustomLPCD(v), [setCustomLPCD]);
   return (
     <div>
-      <SecTitle icon="🦫">Water Demand Assessment</SecTitle>
+      <SecTitle icon="👥">How many people use water here?</SecTitle>
 
       <div style={fieldWrap}>
         <label style={labelStyle}>Building Type</label>
         <StableSelect value={buildingType} onChange={setBuildingType} options={Object.keys(BUILDING_TYPES)} />
-        <div style={noteStyle}>Sets default LPCD water demand</div>
+        <div style={noteStyle}>Sets default water usage per person</div>
       </div>
 
       <div style={{ background:`${C.monsoonBlue}08`, border:`1px solid ${C.monsoonBlue}20`, borderRadius:"9px", padding:"0.85rem 1rem", marginBottom:"1.15rem" }}>
-        <div style={{ fontSize:"0.62rem", color:C.structGrey, letterSpacing:"0.09em", textTransform:"uppercase", marginBottom:"0.45rem", fontWeight:700 }}>IS:1172 Default Values</div>
+        <div style={{ fontSize:"0.62rem", color:C.structGrey, letterSpacing:"0.09em", textTransform:"uppercase", marginBottom:"0.45rem", fontWeight:700 }}>📊 Default for {buildingType}</div>
         <div style={{ display:"flex", justifyContent:"space-between", fontSize:"0.78rem", marginBottom:"0.2rem" }}>
-          <span style={{ color:C.structGrey }}>Default LPCD</span>
-          <strong style={{ color:C.monsoonBlue }}>{BUILDING_TYPES[buildingType].lpcd} L/day/person</strong>
+          <span style={{ color:C.structGrey }}>Water per person</span>
+          <strong style={{ color:C.monsoonBlue }}>{BUILDING_TYPES[buildingType].lpcd} litres/day</strong>
         </div>
         <div style={{ display:"flex", justifyContent:"space-between", fontSize:"0.78rem" }}>
-          <span style={{ color:C.structGrey }}>Non-Potable Fraction</span>
+          <span style={{ color:C.structGrey }}>Non-drinking use</span>
           <strong style={{ color:C.wseViolet }}>{(BUILDING_TYPES[buildingType].nonPotablePct * 100).toFixed(0)}%</strong>
         </div>
       </div>
 
       <div style={fieldWrap}>
-        <label style={labelStyle}>Occupants / Population</label>
-        <StableInput key="population" initialValue={population} onCommit={onPop} suffix="pax" placeholder="e.g. 6" />
+        <label style={labelStyle}>Number of People</label>
+        <StableInput key="population" initialValue={population} onCommit={onPop} suffix="people" placeholder="e.g. 6" />
+        <div style={noteStyle}>How many people use water here daily?</div>
       </div>
 
       <div style={fieldWrap}>
-        <label style={labelStyle}>Custom LPCD (optional)</label>
-        <StableInput key="customLPCD" initialValue={customLPCD} onCommit={onLPCD} suffix="L/d" placeholder={`Default: ${BUILDING_TYPES[buildingType].lpcd}`} />
-        <div style={noteStyle}>Leave blank to use IS:1172 default for {buildingType}</div>
+        <label style={labelStyle}>Custom Water Usage (optional)</label>
+        <StableInput key="customLPCD" initialValue={customLPCD} onCommit={onLPCD} suffix="L/day" placeholder={`Default: ${BUILDING_TYPES[buildingType].lpcd}`} />
+        <div style={noteStyle}>Leave blank to use the default for {buildingType}</div>
       </div>
 
       <div style={{ background:`${C.aquiferTeal}0d`, border:`1px dashed ${C.aquiferTeal}40`, borderRadius:"9px", padding:"0.85rem 1rem" }}>
-        <div style={{ fontSize:"0.62rem", color:C.aquiferTeal, letterSpacing:"0.09em", textTransform:"uppercase", marginBottom:"0.4rem", fontWeight:700 }}>Demand Summary</div>
+        <div style={{ fontSize:"0.62rem", color:C.aquiferTeal, letterSpacing:"0.09em", textTransform:"uppercase", marginBottom:"0.4rem", fontWeight:700 }}>💧 Water Needs Summary</div>
         {[
-          ["Daily Demand",      `${(dailyDemand * 1000).toFixed(0)} L/day`, C.soilAmber],
-          ["Annual Demand",     `${annualDemand.toFixed(0)} m³/yr`,          C.soilAmber],
-          ["Supply/Demand Ratio", supplyRatio.toFixed(2),                   supplyRatio >= 1 ? C.rechargeGreen : C.overflowRed],
+          ["Daily Water Need",      `${(dailyDemand * 1000).toFixed(0)} litres/day`, C.soilAmber],
+          ["Annual Water Need",     `${annualDemand.toFixed(0)} m³/year`,          C.soilAmber],
+          ["Rain Coverage", supplyRatio >= 1 ? "Rain can cover all your needs ✓" : `Rain covers ${(supplyRatio * 100).toFixed(0)}% of your needs`, supplyRatio >= 1 ? C.rechargeGreen : C.overflowRed],
         ].map(([k, v, col]) => (
           <div key={k} style={{ display:"flex", justifyContent:"space-between", fontSize:"0.78rem", marginBottom:"0.2rem" }}>
             <span style={{ color:C.structGrey }}>{k}</span>
@@ -664,46 +681,186 @@ function Step3Panel({ buildingType, setBuildingType, population, setPopulation, 
 function Step4Panel({ soilType, setSoilType, rScore, rRec }) {
   return (
     <div>
-      <SecTitle icon="🪨">Subsurface Conditions</SecTitle>
+      <SecTitle icon="🌱">Your soil & groundwater</SecTitle>
 
       <div style={fieldWrap}>
         <label style={labelStyle}>Soil Type</label>
         <StableSelect value={soilType} onChange={setSoilType} options={Object.keys(SOIL_DATA)} />
-        <div style={noteStyle}>Determines percolation rate and recharge viability</div>
+        <div style={noteStyle}>Not sure? "Loam" is a safe default for most areas</div>
       </div>
 
       <div style={{ background:`${SOIL_DATA[soilType].color}12`, border:`1px solid ${SOIL_DATA[soilType].color}35`, borderRadius:"9px", padding:"0.85rem 1rem", marginBottom:"1.15rem" }}>
-        <div style={{ fontSize:"0.62rem", color:C.structGrey, letterSpacing:"0.09em", textTransform:"uppercase", marginBottom:"0.4rem" }}>Permeability Class</div>
+        <div style={{ fontSize:"0.62rem", color:C.structGrey, letterSpacing:"0.09em", textTransform:"uppercase", marginBottom:"0.4rem" }}>How Fast Water Soaks In</div>
         <div style={{ display:"flex", alignItems:"center", gap:"0.55rem" }}>
           <div style={{ width:"10px", height:"10px", borderRadius:"50%", background:SOIL_DATA[soilType].color, flexShrink:0 }} />
           <span style={{ fontFamily:"'Barlow Condensed', sans-serif", fontWeight:700, fontSize:"1.05rem", color:SOIL_DATA[soilType].color }}>{SOIL_DATA[soilType].label}</span>
-          <span style={{ color:C.structGrey, fontSize:"0.73rem", marginLeft:"auto", fontFamily:"'IBM Plex Mono', monospace" }}>k = {SOIL_DATA[soilType].k} mm/hr</span>
+          <span style={{ color:C.structGrey, fontSize:"0.73rem", marginLeft:"auto" }}>
+            {SOIL_DATA[soilType].k < 0.5 ? "Water drains slowly" : SOIL_DATA[soilType].k < 5 ? "Water drains at medium speed" : "Water drains quickly"}
+          </span>
         </div>
       </div>
 
       <div style={{ background:C.panelGrey, border:`1px solid ${C.lightBorder}`, borderRadius:"9px", padding:"0.85rem 1rem", marginBottom:"1.15rem" }}>
-        <div style={{ fontSize:"0.62rem", color:C.structGrey, letterSpacing:"0.09em", textTransform:"uppercase", marginBottom:"0.5rem", fontWeight:700 }}>Recharge Preview</div>
+        <div style={{ fontSize:"0.62rem", color:C.structGrey, letterSpacing:"0.09em", textTransform:"uppercase", marginBottom:"0.5rem", fontWeight:700 }}>🌍 Groundwater Recharge</div>
         <div style={{ display:"flex", justifyContent:"space-between", fontSize:"0.78rem", marginBottom:"0.25rem" }}>
           <span style={{ color:C.structGrey }}>Recharge Score</span>
-          <strong style={{ color: rScore >= 70 ? C.rechargeGreen : rScore >= 40 ? C.soilAmber : C.overflowRed }}>{rScore}/100</strong>
+          <strong style={{ color: rScore >= 70 ? C.rechargeGreen : rScore >= 40 ? C.soilAmber : C.overflowRed }}>{rScore}/100 — {rScore >= 70 ? "Excellent" : rScore >= 40 ? "Good" : "Low"}</strong>
         </div>
         <div style={{ display:"flex", justifyContent:"space-between", fontSize:"0.78rem", marginBottom:"0.35rem" }}>
-          <span style={{ color:C.structGrey }}>Recommended</span>
+          <span style={{ color:C.structGrey }}>Recommended System</span>
           <strong style={{ color:C.hydroBlue }}>{rRec.type}</strong>
         </div>
         <div style={{ fontSize:"0.7rem", color:C.structGrey, lineHeight:1.55 }}>{rRec.reason}</div>
       </div>
+    </div>
+  );
+}
 
-      <div style={{ background:`${C.hydroBlue}07`, border:`1px dashed ${C.hydroBlue}28`, borderRadius:"9px", padding:"0.85rem 1rem" }}>
-        <div style={{ fontSize:"0.62rem", color:C.aquiferTeal, letterSpacing:"0.09em", textTransform:"uppercase", marginBottom:"0.4rem", fontWeight:700 }}>Key Equations</div>
-        <div style={{ fontSize:"0.7rem", color:C.graphite, lineHeight:2.1, fontFamily:"'IBM Plex Mono', monospace" }}>
-          Q = P × A × C × (1−FF) / 1000<br />
-          S_t = min(max(S_(t-1)+Q_t−D_t, 0), Cap)<br />
-          WSE = Σmet / Σdemand × 100<br />
-          V_dry = t × n × q × 0.4<br />
-          Q_peak = C × I × A / 36
-        </div>
+// ─── ML ANALYSIS COMPONENTS (Objective 5) ────────────────────────────────────
+function ShapBar({ entry, maxAbs }) {
+  const pos = entry.shap_value >= 0;
+  const norm = Math.min(Math.abs(entry.shap_value) / maxAbs, 1);
+  const width = Math.max(norm * 100, 1.5);
+  const color = pos ? C.rechargeGreen : C.overflowRed;
+  return (
+    <div style={{ display:"flex", alignItems:"center", gap:"0.45rem", marginBottom:"0.32rem" }}>
+      <div style={{ width:"37%", textAlign:"right", fontSize:"0.62rem", color:C.structGrey, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }} title={entry.feature}>{entry.feature}</div>
+      <div style={{ flex:1, background:C.panelGrey, borderRadius:"3px", height:"13px", position:"relative" }}>
+        <div style={{
+          width:`${width}%`, height:"100%", borderRadius:"3px", background:color, opacity:0.85,
+          float: pos ? "left" : "right",
+        }} />
       </div>
+      <div style={{ width:"21%", fontSize:"0.6rem", fontFamily:"'IBM Plex Mono', monospace", color:pos?C.rechargeGreen:C.overflowRed, textAlign:"left", whiteSpace:"nowrap" }}>
+        {pos ? "+" : ""}{entry.shap_value.toFixed(2)}
+      </div>
+    </div>
+  );
+}
+
+function StructureProbaBar({ label, prob, color, highlight }) {
+  return (
+    <div style={{ marginBottom:"0.45rem" }}>
+      <div style={{ display:"flex", justifyContent:"space-between", fontSize:"0.62rem", marginBottom:"0.18rem" }}>
+        <span style={{ color: highlight ? color : C.structGrey, fontWeight: highlight ? 700 : 400 }}>{label}</span>
+        <span style={{ color: highlight ? color : C.structGrey, fontWeight: highlight ? 700 : 400, fontFamily:"'IBM Plex Mono', monospace" }}>{(prob*100).toFixed(1)}%</span>
+      </div>
+      <div style={{ background:C.panelGrey, borderRadius:"4px", height:"8px", overflow:"hidden" }}>
+        <div style={{ width:`${(prob*100).toFixed(1)}%`, height:"100%", background:color, borderRadius:"4px", opacity: highlight ? 1 : 0.35 }} />
+      </div>
+    </div>
+  );
+}
+
+function MlPanel({ ml, loading, error, isMobile }) {
+  const card = (bg, border, title, body) => (
+    <div style={{ background:bg, border:`1px solid ${border}`, borderRadius:"10px", padding:"1.1rem 1.2rem", boxShadow:"0 1px 4px rgba(15,76,129,0.06)" }}>
+      {title}
+      {body}
+    </div>
+  );
+
+  if (loading && !ml) return (
+    <div style={{ background:C.pureWhite, border:`1px solid ${C.lightBorder}`, borderRadius:"10px", padding:"1.5rem", textAlign:"center" }}>
+      <div style={{ fontSize:"0.78rem", color:C.structGrey, marginBottom:"0.5rem" }}>Running Random Forest model with SHAP explanations…</div>
+      <div style={{ color:C.hydroBlue, fontSize:"1.2rem", animation:"spin 0.9s linear infinite" }}>◌</div>
+    </div>
+  );
+
+  if (error && !ml) return (
+    <div style={{ background:`${C.soilAmber}0a`, border:`1px dashed ${C.soilAmber}50`, borderRadius:"10px", padding:"1.5rem", textAlign:"center" }}>
+      <div style={{ fontSize:"0.95rem", fontWeight:700, color:C.soilAmber, marginBottom:"0.4rem" }}>⚠ ML Server Not Reachable</div>
+      <div style={{ fontSize:"0.7rem", color:C.structGrey, lineHeight:1.7, marginBottom:"0.6rem" }}>
+        JalSetu ML needs the FastAPI backend running. From the project root:<br />
+        <code style={{ background:C.panelGrey, padding:"0.1rem 0.4rem", borderRadius:"4px", fontSize:"0.68rem" }}>uvicorn ml.app:app --port 8000</code>
+      </div>
+      <div style={{ fontSize:"0.62rem", color:"#94a3b8" }}>{error}</div>
+    </div>
+  );
+
+  if (!ml) return (
+    <div style={{ background:C.pureWhite, border:`1px solid ${C.lightBorder}`, borderRadius:"10px", padding:"1.5rem", textAlign:"center", color:C.structGrey, fontSize:"0.75rem" }}>
+      Complete all 4 steps above to see the Random Forest + SHAP prediction.
+    </div>
+  );
+
+  const { ml_prediction, structure, physics, explanation } = ml;
+  const maxAbs = Math.max(...explanation.volume_waterfall.map(e => Math.abs(e.shap_value)), 1e-6);
+  const structColors = { percolation_pit: C.aquiferTeal, storage_tank: C.monsoonBlue, recharge_trench: C.soilAmber };
+  const structDescriptions = {
+    percolation_pit: "Pit excavated to permeable zone — good where soil k ≥ 0.5 mm/hr and GW ≥ 5 m",
+    storage_tank:    "Above/underground storage tank — best where infiltration is slow (k < 0.5) or GW shallow",
+    recharge_trench: "Long narrow trench along contours — suits steep slopes (>10%) for detention + slow percolation",
+  };
+
+  return (
+    <div style={{ display:"flex", flexDirection:"column", gap:"0.85rem" }}>
+      {/* ── Volume prediction cards ── */}
+      <div style={{ display:"grid", gridTemplateColumns: isMobile ? "1fr 1fr" : "repeat(3,1fr)", gap:"0.75rem" }}>
+        <MetricCard label="ML Predicted Harvest" icon="🤖" value={ml_prediction.harvest_volume_m3.toFixed(1)} unit="m³ / year" color={C.wseViolet} badge="RF"
+          sub="RandomForestRegressor.predict() — learns residuals physics can't see" />
+        <MetricCard label="Physics Prediction" icon="📐" value={physics.harvest_volume_m3.toFixed(1)} unit="m³ / year" color={C.hydroBlue} badge="IS:15797"
+          sub="V = R×A×C×(1−FF)/1000 — the tool's built-in calc" />
+        <MetricCard label="ML − Physics" icon="⚖️" value={`${physics.delta_pct > 0 ? "+" : ""}${physics.delta_pct.toFixed(1)}%`} unit={`${physics.delta_ml_vs_physics_m3 > 0 ? "+" : ""}${physics.delta_ml_vs_physics_m3.toFixed(1)} m³`} color={Math.abs(physics.delta_pct) > 10 ? C.soilAmber : C.rechargeGreen} badge="residual"
+          sub={Math.abs(physics.delta_pct) > 10
+            ? "Large gap — ML corrects systematic loss (soil, roof age, overflow, region)"
+            : "Small gap — ML and physics agree closely"} />
+      </div>
+
+      {/* ── Structure recommendation ── */}
+      {card(
+        C.pureWhite, C.lightBorder,
+        <SecTitle color={C.aquiferTeal} icon="🌊">Recommended Structure — RandomForestClassifier</SecTitle>,
+        <>
+          <div style={{ display:"flex", alignItems:"center", gap:"0.8rem", marginBottom:"0.9rem" }}>
+            <div style={{ flex:"0 0 auto", fontSize:"1.15rem", fontFamily:"'Barlow Condensed', sans-serif", fontWeight:800, color:structColors[structure.label] || C.hydroBlue, padding:"0.5rem 1rem", background:`${structColors[structure.label] || C.hydroBlue}12`, border:`1px solid ${structColors[structure.label] || C.hydroBlue}40`, borderRadius:"9px" }}>
+              {structure.label.replace(/_/g, " ")}
+            </div>
+            <div style={{ fontSize:"0.68rem", color:C.structGrey, lineHeight:1.5, flex:1 }}>
+              {structDescriptions[structure.label]}
+            </div>
+          </div>
+          {Object.entries(structure.probabilities).map(([label, prob]) => (
+            <StructureProbaBar key={label} label={`${label.replace(/_/g, " ")}`} prob={prob} color={structColors[label] || C.structGrey} highlight={label === structure.label} />
+          ))}
+          <div style={{ fontSize:"0.62rem", color:"#94a3b8", marginTop:"0.5rem" }}>
+            Confidence: {(structure.confidence*100).toFixed(0)}% · test-set Accuracy 94.9%, F1-macro 0.756.
+            Class imbalance makes recharge_trench rare (2.3% of data) — treat as advisory when recommended.
+          </div>
+        </>
+      )}
+
+      {/* ── SHAP waterfall ── */}
+      {card(
+        C.pureWhite, C.lightBorder,
+        <SecTitle color={C.wseViolet} icon="🔍">Why this prediction? — SHAP Local Explanation</SecTitle>,
+        <>
+          <div style={{ fontSize:"0.62rem", color:C.structGrey, marginBottom:"0.6rem", lineHeight:1.6 }}>
+            TreeExplainer attribution for the ML harvest prediction. Green bars push the prediction up, red push it down.
+            <code style={{ background:C.panelGrey, padding:"0.05rem 0.35rem", borderRadius:"4px", fontSize:"0.6rem" }}>positive → more harvest</code>
+          </div>
+          <div style={{ marginBottom:"0.4rem" }}>
+            {explanation.volume_waterfall.map((e, i) => (
+              <ShapBar key={i} entry={e} maxAbs={maxAbs} />
+            ))}
+          </div>
+          <div style={{ fontSize:"0.62rem", color:"#94a3b8" }}>
+            Feature values shown are raw inputs; Green=↑ prediction, Red=↓. Global importance: total_area_m2 › rainfall_mm › runoff_coeff_C › roof_age_yr › seasonality_index.
+          </div>
+        </>
+      )}
+
+      {/* ── Model metadata ── */}
+      {card(
+        C.panelGrey, C.lightBorder,
+        <SecTitle color={C.structGrey} icon="📚">Model Card — Explainable ML Layer</SecTitle>,
+        <div style={{ fontSize:"0.65rem", color:C.structGrey, lineHeight:1.8 }}>
+          Volume regressor: RandomForest (300 trees, min_samples_leaf=5) — test R² 0.987, MAE 4.4 m³ — beats fixed-C physics
+          (R² 0.874, MAE 17.2 m³) by <strong style={{ color:C.rechargeGreen }}>74%</strong> on MAE. Trained on 6,528 building×station-year
+          rows across 49 pan-India stations (2005–2021 real rainfall from Open-Meteo, IS:15797/CGWB coefficients).
+          SHAP uses TreeSHAP — exact, game-theoretic feature attribution. Generated by Objectives 1–4 pipeline.
+        </div>
+      )}
     </div>
   );
 }
@@ -715,15 +872,17 @@ function ResultsPanel({ isMobile, derived }) {
     nonPotableWse, nonPotablePct, tankSize, tankSizeRatio, tankSizeDryPd, totalArea,
     roofBlocks, weightedC, dp, gwDepth, gwInfo, rechargeColor, monthlyRunoff, waterBalance,
     rScore, rRec, priorityColor, supplyRatio, dryMos, district, rainNum, slopeNum,
-    soilType, popNum, buildingType, ffFactor } = derived;
+    soilType, popNum, buildingType,
+    mlResult, mlLoading, mlError } = derived;
 
   const tabs = [
-    { id:"overview",    label:"Overview" },
-    { id:"charts",      label:"Charts" },
-    { id:"design",      label:"Design" },
-    { id:"recharge",    label:"Recharge" },
-    { id:"summary",     label:"Summary" },
-    { id:"references",  label:"References" },
+    { id:"overview",    label:"Your Results" },
+    { id:"charts",      label:"Monthly Details" },
+    { id:"design",      label:"System Design" },
+    { id:"recharge",    label:"Groundwater" },
+    { id:"ml",          label:"ML Analysis" },
+    { id:"summary",     label:"Report" },
+    { id:"references",  label:"Sources" },
   ];
 
   return (
@@ -746,16 +905,16 @@ function ResultsPanel({ isMobile, derived }) {
       {activeTab === "overview" && (
         <>
           <div style={{ display:"grid", gridTemplateColumns: isMobile ? "1fr 1fr" : "repeat(4,1fr)", gap:"0.75rem", marginBottom:"0.85rem" }}>
-            <MetricCard label="Annual Runoff"    icon="🦫" value={annualRunoff.toFixed(0)} unit="m³ / year" color={C.hydroBlue}   sub={`${(annualRunoff*1000).toFixed(0)} L · FF=${firstFlushPct}%`} badge="IS:15797" />
-            <MetricCard label="Annual Demand"    icon="🏠" value={annualDemand.toFixed(0)}  unit="m³ / year" color={C.soilAmber}   sub={`${(dailyDemand*1000).toFixed(0)} L/day · ${lpcd} lpcd`} badge="IS:1172" />
-            <MetricCard label="WSE"              icon="📊" value={`${wse}%`}                unit="Water Saving Eff." color={wse>=60?C.rechargeGreen:wse>=35?C.soilAmber:C.overflowRed} sub={`Reliability: ${reliability}%`} />
-            <MetricCard label="Non-Potable Cover" icon="🚿" value={`${nonPotableWse}%`}    unit="of non-potable demand" color={C.wseViolet} sub={`${(nonPotablePct*100).toFixed(0)}% of demand non-potable`} />
+            <MetricCard label="Rainwater Collected"    icon="💧" value={annualRunoff.toFixed(0)} unit="m³ / year" color={C.hydroBlue}   sub={`${(annualRunoff*1000).toFixed(0)} litres from your roof`} />
+            <MetricCard label="Water You Need"    icon="🏠" value={annualDemand.toFixed(0)}  unit="m³ / year" color={C.soilAmber}   sub={`${(dailyDemand*1000).toFixed(0)} litres/day for ${Math.round(popNum)} people`} />
+            <MetricCard label="Water Savings"              icon="📊" value={`${wse}%`}                unit="of your water need covered by rain" color={wse>=60?C.rechargeGreen:wse>=35?C.soilAmber:C.overflowRed} sub={`${reliability}% of days fully covered`} />
+            <MetricCard label="Non-Drinking Water" icon="🚿" value={`${nonPotableWse}%`}    unit="toilets & washing covered" color={C.wseViolet} sub={`${(nonPotablePct*100).toFixed(0)}% of demand is non-drinking`} />
           </div>
           <div style={{ display:"grid", gridTemplateColumns: isMobile ? "1fr 1fr" : "repeat(4,1fr)", gap:"0.75rem", marginBottom:"1rem" }}>
-            <MetricCard label="Recommended Tank" icon="🛢️" value={`${tankSize} m³`}        unit="capacity" color={C.monsoonBlue} sub={`Ratio: ${tankSizeRatio}m³ · Dry-pd: ${tankSizeDryPd}m³`} />
-            <MetricCard label="Catchment Area"   icon="🏗️" value={`${totalArea.toFixed(0)} m²`} unit={`${roofBlocks.length} block(s)`} color={C.aquiferTeal} sub={`Weighted C = ${weightedC.toFixed(3)}`} />
-            <MetricCard label="Downpipe Dia"     icon="🔧" value={`${dp.pipeDia}mm`}        unit="PVC downpipe" color={C.structGrey} sub={`Peak Q = ${(dp.peakFlow*1000).toFixed(2)} L/s`} />
-            <MetricCard label="GW Depth"         icon="⛏️" value={`${gwDepth}m`}            unit="below ground level" color={rechargeColor} sub={`${gwInfo.aquifer} · ${gwInfo.recharge}`} />
+            <MetricCard label="Tank Size" icon="🛢️" value={`${tankSize} m³`}        unit={`${(tankSize*1000).toFixed(0)} litres capacity`} color={C.monsoonBlue} sub={`Ratio method: ${tankSizeRatio}m³ · Dry period: ${tankSizeDryPd}m³`} />
+            <MetricCard label="Roof Area"   icon="📐" value={`${totalArea.toFixed(0)} m²`} unit={`${roofBlocks.length} section(s)`} color={C.aquiferTeal} sub={`Efficiency: ${(weightedC*100).toFixed(0)}%`} />
+            <MetricCard label="Drainpipe"     icon="🔧" value={`${dp.pipeDia}mm`}        unit="recommended pipe size" color={C.structGrey} sub={`Max flow: ${(dp.peakFlow*1000).toFixed(2)} litres/sec`} />
+            <MetricCard label="Water Table"         icon="🌍" value={`${gwDepth}m`}            unit="below ground" color={rechargeColor} sub={`${gwInfo.aquifer} rock · ${gwInfo.recharge} recharge`} />
           </div>
           <div style={{ background:C.pureWhite, border:`1px solid ${C.lightBorder}`, borderRadius:"10px", padding:"1.1rem 1.2rem", boxShadow:"0 1px 4px rgba(15,76,129,0.06)" }}>
             <SecTitle color={C.hydroBlue} icon="🛢️">Tank Sizing — Dual Method Comparison</SecTitle>
@@ -926,35 +1085,40 @@ function ResultsPanel({ isMobile, derived }) {
         </>
       )}
 
+      {/* ML Analysis */}
+      {activeTab === "ml" && (
+        <MlPanel ml={mlResult} loading={mlLoading} error={mlError} isMobile={isMobile} />
+      )}
+
       {/* Summary */}
       {activeTab === "summary" && (
         <div style={{ background:C.pureWhite, border:`1px solid ${C.lightBorder}`, borderRadius:"10px", overflow:"hidden", boxShadow:"0 1px 4px rgba(15,76,129,0.06)" }}>
           <div style={{ padding:"0.85rem 1.1rem", borderBottom:`1px solid ${C.lightBorder}`, background:C.panelGrey }}>
-            <SecTitle color={C.hydroBlue}>Complete Assessment Summary</SecTitle>
+            <SecTitle color={C.hydroBlue}>Your Complete Assessment</SecTitle>
           </div>
           {[
-            ["District",district],["Annual Rainfall",`${rainNum} mm`],["Ground Slope",`${slopeNum}%`],
-            ["Total Roof Area",`${totalArea.toFixed(0)} m²`],["Roof Blocks",roofBlocks.length],
-            ["Weighted Coeff C",weightedC.toFixed(3)],["First-Flush Loss",`${firstFlushPct}%`],
-            ["Annual Runoff",`${annualRunoff.toFixed(1)} m³/yr`],["Building Type",buildingType],
-            ["Population",popNum],["LPCD",`${lpcd} L/day/person`],
-            ["Daily Demand",`${(dailyDemand*1000).toFixed(0)} L/day`],
-            ["Annual Demand",`${annualDemand.toFixed(1)} m³/yr`],["Supply Ratio",supplyRatio.toFixed(3)],
-            ["Tank (Ratio)",`${tankSizeRatio} m³`],["Tank (Dry-Period)",`${tankSizeDryPd} m³`],
-            ["Recommended Tank",`${tankSize} m³`],["Tank Dims",`${dp.tankL}×${dp.tankB}×${dp.tankD}m`],
-            ["First-Flush Vol",`${dp.firstFlushVol} L`],["Filter Bed",`${dp.filterArea}m² · ∅${dp.filterDia}m`],
-            ["Downpipe",`${dp.pipeDia}mm PVC`],["Peak Flow",`${(dp.peakFlow*1000).toFixed(2)} L/s`],
-            ["WSE",`${wse}%`],["Reliability",`${reliability}%`],["Non-Potable Cover",`${nonPotableWse}%`],
-            ["Soil Type",soilType],["GW Depth",`${gwDepth}m BGL`],
+            ["Location",district],["Average Rainfall",`${rainNum} mm/year`],["Land Slope",`${slopeNum}%`],
+            ["Total Roof Area",`${totalArea.toFixed(0)} m²`],["Roof Sections",roofBlocks.length],
+            ["Roof Efficiency",`${(weightedC*100).toFixed(0)}%`],["First Rain Washoff",`${firstFlushPct}%`],
+            ["Rainwater Collected",`${annualRunoff.toFixed(1)} m³/year`],["Building Type",buildingType],
+            ["Number of People",popNum],["Water Per Person",`${lpcd} litres/day`],
+            ["Daily Water Need",`${(dailyDemand*1000).toFixed(0)} litres/day`],
+            ["Annual Water Need",`${annualDemand.toFixed(1)} m³/year`],["Rain Coverage",supplyRatio >= 1 ? "100% (fully covered)" : `${(supplyRatio*100).toFixed(0)}%`],
+            ["Tank Size (Ratio)",`${tankSizeRatio} m³`],["Tank Size (Dry Period)",`${tankSizeDryPd} m³`],
+            ["Recommended Tank",`${tankSize} m³ (${(tankSize*1000).toFixed(0)} litres)`],["Tank Dimensions",`${dp.tankL}×${dp.tankB}×${dp.tankD}m`],
+            ["First Rain Collection",`${dp.firstFlushVol} litres`],["Filter Size",`${dp.filterArea}m² area · ${dp.filterDia}m diameter`],
+            ["Drainpipe",`${dp.pipeDia}mm PVC`],["Max Water Flow",`${(dp.peakFlow*1000).toFixed(2)} litres/sec`],
+            ["Water Savings",`${wse}%`],["Days Fully Covered",`${reliability}%`],["Non-Drinking Coverage",`${nonPotableWse}%`],
+            ["Soil Type",soilType],["Water Table",`${gwDepth}m below ground`],
             ["Recharge Score",`${rScore}/100`],["Recharge System",rRec.type],["Dry Months",`${dryMos} months`],
           ].map(([k,v], i) => (
             <div key={k} style={{ display:"flex", justifyContent:"space-between", alignItems:"center", padding:"0.5rem 1.1rem", borderBottom:`1px solid ${C.lightBorder}`, background: i%2===0 ? C.pureWhite : C.panelGrey, gap:"1rem" }}>
               <span style={{ fontSize:"0.73rem", color:C.structGrey, flexShrink:0 }}>{k}</span>
-              <span style={{ fontSize:"0.73rem", color:C.graphite, fontWeight:600, textAlign:"right", fontFamily:"'IBM Plex Mono', monospace" }}>{v}</span>
+              <span style={{ fontSize:"0.73rem", color:C.graphite, fontWeight:600, textAlign:"right" }}>{v}</span>
             </div>
           ))}
           <div style={{ padding:"0.85rem 1.1rem", background:`${C.hydroBlue}07`, fontSize:"0.68rem", color:C.structGrey, lineHeight:1.7 }}>
-            <strong style={{ color:C.hydroBlue }}>Standards: </strong>IS:15797:2008 · IS:1172 · IS:3370 · CGWB Guidelines &nbsp;·&nbsp; <span style={{ color:C.aquiferTeal, cursor:"pointer" }} onClick={() => setActiveTab("references")}>View full references →</span>
+            <strong style={{ color:C.hydroBlue }}>Based on Indian Standards: </strong>IS:15797 · IS:1172 · IS:3370 · CGWB &nbsp;·&nbsp; <span style={{ color:C.aquiferTeal, cursor:"pointer" }} onClick={() => setActiveTab("references")}>View sources →</span>
           </div>
         </div>
       )}
@@ -1044,6 +1208,11 @@ export default function JalSetuV6() {
   ]);
   const [isMobile,      setIsMobile]     = useState(false);
   const [showResults,   setShowResults]  = useState(false);
+  const [showHelp,      setShowHelp]     = useState(false);
+  const [mlResult,      setMlResult]     = useState(null);
+  const [mlLoading,     setMlLoading]    = useState(false);
+  const [mlError,       setMlError]      = useState(null);
+  const mlTimer = useRef(null);
   const nextId = useRef(2);
 
   useEffect(() => {
@@ -1064,6 +1233,24 @@ export default function JalSetuV6() {
 
   const onRemove = useCallback((id) => {
     setRoofBlocks(b => b.filter(bl => bl.id !== id));
+  }, []);
+
+  const onLocationConfirm = useCallback(({ lat: _lat, lon: _lon, rainfall: rain, locationName }) => {
+    setRainfall(rain);
+    // Auto-detect district from location name
+    const nameLower = (locationName || "").toLowerCase();
+    const matchedDistrict = Object.keys(GW_ZONES).find(d => nameLower.includes(d.toLowerCase()));
+    if (matchedDistrict && matchedDistrict !== "Custom") {
+      setDistrict(matchedDistrict);
+      // Auto-set dry months based on region
+      if (nameLower.includes("marathwada") || nameLower.includes("aurangabad") || nameLower.includes("latur") || nameLower.includes("osmanabad") || nameLower.includes("nanded")) {
+        setDryMonths(7);
+      } else if (nameLower.includes("vidarbha") || nameLower.includes("nagpur") || nameLower.includes("wardha") || nameLower.includes("amravati") || nameLower.includes("chandrapur") || nameLower.includes("yavatmal")) {
+        setDryMonths(6);
+      } else {
+        setDryMonths(5);
+      }
+    }
   }, []);
 
   // ── All derived values ──
@@ -1100,7 +1287,60 @@ export default function JalSetuV6() {
   const rechargeColor = gwInfo.recharge === "Good" ? C.rechargeGreen : gwInfo.recharge === "Poor" ? C.overflowRed : gwInfo.recharge === "Unknown" ? C.structGrey : C.soilAmber;
   const priorityColor = rRec.priority === "HIGH" ? C.rechargeGreen : rRec.priority === "MEDIUM" ? C.soilAmber : C.structGrey;
 
-  const steps = ["Site & Rain", "Roof Blocks", "Demand", "Subsurface"];
+  // ── ML fetch (Objective 5) — calls the FastAPI backend once inputs are final ──
+  const primaryRoofMaterial = (() => {
+    let best = "RCC / Concrete (Flat)", bestArea = -1;
+    roofBlocks.forEach(b => {
+      const a = (parseFloat(b.length) || 0) * (parseFloat(b.width) || 0);
+      if (a > bestArea) { bestArea = a; best = b.roofType; }
+    });
+    return best;
+  })();
+
+  useEffect(() => {
+    if (step !== 4) return;
+    if (mlTimer.current) clearTimeout(mlTimer.current);
+    mlTimer.current = setTimeout(async () => {
+      setMlLoading(true);
+      setMlError(null);
+      const payload = {
+        rainfall_mm:       rainNum,
+        seasonality_index: SEASONALITY_IDX,
+        total_area_m2:     Math.max(totalArea, 1),
+        runoff_coeff_C:    weightedC,
+        first_flush_pct:   Math.min(Math.max(firstFlushPct, 0), 25),
+        soil_k_mmhr:       SOIL_DATA[soilType]?.k ?? 0.05,
+        gw_depth_m:        Math.max(gwDepth, 0),
+        slope_pct:         Math.max(slopeNum, 0),
+        population:        Math.max(popNum, 1),
+        lpcd,
+        dry_months:        dryMos,
+        roof_age_yr:       15,
+        roof_material:     primaryRoofMaterial,
+        soil_type:         soilType,
+        building_type:     buildingType,
+        physics_harvest_m3: annualRunoff,
+      };
+      try {
+        const res = await fetch(`${ML_API}/predict`, {
+          method:  "POST",
+          headers: { "Content-Type": "application/json" },
+          body:    JSON.stringify(payload),
+        });
+        if (!res.ok) throw new Error(`Server responded ${res.status}`);
+        const data = await res.json();
+        setMlResult(data);
+      } catch (err) {
+        setMlError(err?.message || "Network error");
+      } finally {
+        setMlLoading(false);
+      }
+    }, 450);
+    return () => { if (mlTimer.current) clearTimeout(mlTimer.current); };
+  }, [step, rainNum, totalArea, weightedC, firstFlushPct, soilType, gwDepth,
+      slopeNum, popNum, lpcd, dryMos, buildingType, primaryRoofMaterial, annualRunoff]);
+
+  const steps = ["Location", "Your Roof", "Water Needs", "Soil & Ground"];
 
   const derived = {
     annualRunoff, annualDemand, dailyDemand, lpcd, firstFlushPct, wse, reliability,
@@ -1108,11 +1348,46 @@ export default function JalSetuV6() {
     roofBlocks, weightedC, dp, gwDepth, gwInfo, rechargeColor, monthlyRunoff, waterBalance,
     rScore, rRec, priorityColor, supplyRatio, dryMos, district, rainNum, slopeNum,
     soilType, popNum, buildingType, ffFactor,
+    mlResult, mlLoading, mlError,
   };
+
+  // ── PDF Export (wires ML prediction into the report) ────────────────────────
+  const handleExportPDF = useCallback(() => {
+    const topShap = mlResult?.explanation?.volume_waterfall?.slice(0, 8) || [];
+    const probs = mlResult?.structure?.probabilities || {};
+    const mlPrediction = mlResult
+      ? {
+          new: true,
+          ml_volume_m3: mlResult.ml_prediction.harvest_volume_m3.toFixed(1),
+          physics_volume_m3: mlResult.physics.harvest_volume_m3.toFixed(1),
+          delta_pct: `${mlResult.physics.delta_pct > 0 ? "+" : ""}${mlResult.physics.delta_pct.toFixed(1)}%`,
+          class: mlResult.structure.label.replace(/_/g, " "),
+          confidence: mlResult.structure.confidence,
+          probabilities_str: Object.entries(probs)
+            .map(([k, v]) => `${k.replace(/_/g, " ")} ${(v * 100).toFixed(0)}%`)
+            .join("  |  "),
+          reason: `RandomForest (300 trees) learned the systematic residual between fixed-C physics and observed yield. Recommended based on soil k, GW depth, slope, rainfall and roof characteristics at ${district}.`,
+          topShap,
+        }
+      : undefined;
+
+    generatePDFReport({
+      district, rainNum, slopeNum, gwDepth, soilType, firstFlushPct, dryMos,
+      totalArea, roofBlocks: roofBlocks.map(b => ({ ...b, roofCoeff: RUNOFF_COEFFICIENTS[b.roofType]?.C || 0.8 })),
+      weightedC, annualRunoff, buildingType, popNum, lpcd,
+      dailyDemand, annualDemand, supplyRatio, waterBalance,
+      tankSize, tankSizeRatio, tankSizeDryPd, dp,
+      wse, reliability, nonPotableWse, rScore, rRec, monthlyRunoff, mlPrediction,
+    });
+  }, [district, rainNum, slopeNum, gwDepth, soilType, firstFlushPct, dryMos,
+      totalArea, roofBlocks, weightedC, annualRunoff, buildingType, popNum, lpcd,
+      dailyDemand, annualDemand, supplyRatio, waterBalance,
+      tankSize, tankSizeRatio, tankSizeDryPd, dp,
+      wse, reliability, nonPotableWse, rScore, rRec, monthlyRunoff, mlResult]);
 
   const stepContent = (
     <div style={{ padding: "1.25rem 1.4rem", flex: 1, overflowY: "auto" }}>
-      {step === 1 && <Step1Panel district={district} setDistrict={setDistrict} rainfall={rainfall} setRainfall={setRainfall} slope={slope} setSlope={setSlope} firstFlushPct={firstFlushPct} setFirstFlushPct={setFirstFlushPct} dryMonths={dryMonths} setDryMonths={setDryMonths} customGW={customGW} setCustomGW={setCustomGW} gwInfo={gwInfo} rechargeColor={rechargeColor} annualRunoff={annualRunoff} />}
+      {step === 1 && <Step1Panel district={district} setDistrict={setDistrict} rainfall={rainfall} setRainfall={setRainfall} slope={slope} setSlope={setSlope} firstFlushPct={firstFlushPct} setFirstFlushPct={setFirstFlushPct} dryMonths={dryMonths} setDryMonths={setDryMonths} customGW={customGW} setCustomGW={setCustomGW} gwInfo={gwInfo} rechargeColor={rechargeColor} annualRunoff={annualRunoff} onLocationConfirm={onLocationConfirm} isMobile={isMobile} />}
       {step === 2 && <Step2Panel roofBlocks={roofBlocks} addBlock={addBlock} onUpdate={onUpdate} onRemove={onRemove} totalArea={totalArea} weightedC={weightedC} annualRunoff={annualRunoff} />}
       {step === 3 && <Step3Panel buildingType={buildingType} setBuildingType={setBuildingType} population={population} setPopulation={setPopulation} customLPCD={customLPCD} setCustomLPCD={setCustomLPCD} lpcd={lpcd} nonPotablePct={nonPotablePct} dailyDemand={dailyDemand} annualDemand={annualDemand} supplyRatio={supplyRatio} />}
       {step === 4 && <Step4Panel soilType={soilType} setSoilType={setSoilType} rScore={rScore} rRec={rRec} />}
@@ -1122,6 +1397,7 @@ export default function JalSetuV6() {
   return (
     <div style={{ minHeight:"100vh", background:C.mistWhite, fontFamily:"'IBM Plex Mono', monospace", color:C.graphite }}>
       <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=IBM+Plex+Mono:wght@300;400;500;600&display=swap" rel="stylesheet" />
+      <HelpModal open={showHelp} onClose={() => setShowHelp(false)} />
       <style>{`
         *, *::before, *::after { box-sizing: border-box; }
         input, select, button { font-family: 'IBM Plex Mono', monospace; }
@@ -1134,51 +1410,53 @@ export default function JalSetuV6() {
       `}</style>
 
       {/* Header */}
-      <div style={{ background:C.deepBlue, padding:"0 1.5rem", display:"flex", alignItems:"center", justifyContent:"space-between", height:"56px", flexShrink:0, borderBottom:`2px solid ${C.hydroBlue}` }}>
+      <div style={{ background:C.deepBlue, padding: isMobile ? "0 1rem" : "0 1.5rem", display:"flex", alignItems:"center", justifyContent:"space-between", height:"56px", flexShrink:0, borderBottom:`2px solid ${C.hydroBlue}` }}>
         <div style={{ display:"flex", alignItems:"center", gap:"0.8rem" }}>
           <div style={{ width:"34px", height:"34px", borderRadius:"8px", background:"rgba(66,165,245,0.2)", border:"1px solid rgba(66,165,245,0.35)", display:"flex", alignItems:"center", justifyContent:"center", flexShrink:0, overflow:"hidden" }}>
             <svg width="24" height="24" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">
-              {/* Body */}
               <ellipse cx="32" cy="38" rx="16" ry="13" fill="#8B5E3C"/>
-              {/* Head */}
               <ellipse cx="32" cy="22" rx="12" ry="11" fill="#A0714F"/>
-              {/* Ears */}
               <ellipse cx="22" cy="13" rx="5" ry="6" fill="#8B5E3C"/>
               <ellipse cx="22" cy="13" rx="3" ry="4" fill="#C4896A"/>
               <ellipse cx="42" cy="13" rx="5" ry="6" fill="#8B5E3C"/>
               <ellipse cx="42" cy="13" rx="3" ry="4" fill="#C4896A"/>
-              {/* Eyes */}
               <circle cx="27" cy="20" r="2.5" fill="#1E293B"/>
               <circle cx="37" cy="20" r="2.5" fill="#1E293B"/>
               <circle cx="27.8" cy="19.2" r="0.8" fill="#fff"/>
               <circle cx="37.8" cy="19.2" r="0.8" fill="#fff"/>
-              {/* Nose */}
               <ellipse cx="32" cy="26" rx="4" ry="2.5" fill="#5C3A1E"/>
-              {/* Teeth */}
               <rect x="29" y="27.5" width="3" height="4" rx="1" fill="#F0F5FA"/>
               <rect x="32.5" y="27.5" width="3" height="4" rx="1" fill="#F0F5FA"/>
-              {/* Tail — wide flat beaver tail */}
               <ellipse cx="32" cy="54" rx="13" ry="6" fill="#5C3A1E"/>
               <ellipse cx="32" cy="54" rx="10" ry="4" fill="#6B4226" opacity="0.6"/>
-              {/* Water ripple accent */}
               <path d="M16 48 Q24 44 32 48 Q40 52 48 48" stroke="#42A5F5" strokeWidth="1.5" fill="none" strokeLinecap="round" opacity="0.7"/>
             </svg>
           </div>
           <div>
             <div style={{ fontFamily:"'Barlow Condensed', sans-serif", fontWeight:800, fontSize:"1.2rem", color:"#fff", letterSpacing:"0.04em", lineHeight:1 }}>
-              JalSetu AI <span style={{ fontSize:"0.7rem", fontWeight:500, opacity:0.5 }}>v6</span>
+              JalSetu <span style={{ fontSize:"0.7rem", fontWeight:500, opacity:0.5 }}>v7</span>
             </div>
             <div style={{ fontSize:"0.55rem", color:"rgba(255,255,255,0.45)", letterSpacing:"0.1em", textTransform:"uppercase", marginTop:"2px" }}>
-              Rooftop RWH Assessment · IS:15797 · CGWB · Multi-Block · WSE
+              Rainwater Harvesting Made Easy
             </div>
           </div>
         </div>
-        {!isMobile && (
-          <div style={{ fontSize:"0.57rem", color:"rgba(255,255,255,0.35)", textAlign:"right", lineHeight:1.75 }}>
-            <div>IS:15797:2008 · IS:1172 · CGWB Guidelines</div>
-            <div>Multi-Block WSE Engine · &lt;0.1% deviation validated</div>
-          </div>
-        )}
+        <div style={{ display:"flex", alignItems:"center", gap:"0.6rem" }}>
+          <button
+            onClick={() => setShowHelp(true)}
+            style={{
+              width: isMobile ? "32px" : "36px", height: isMobile ? "32px" : "36px",
+              borderRadius: "8px", border: "1px solid rgba(255,255,255,0.2)",
+              background: "rgba(255,255,255,0.1)", color: "#fff",
+              cursor: "pointer", fontSize: isMobile ? "0.85rem" : "1rem",
+              display: "flex", alignItems: "center", justifyContent: "center",
+              transition: "all 0.15s", backdropFilter: "blur(4px)",
+            }}
+            onMouseEnter={e => { e.currentTarget.style.background = "rgba(255,255,255,0.2)"; }}
+            onMouseLeave={e => { e.currentTarget.style.background = "rgba(255,255,255,0.1)"; }}
+            title="Help & Instructions"
+          >?</button>
+        </div>
       </div>
 
       <StepBar step={step} steps={steps} onStep={setStep} />
@@ -1189,6 +1467,7 @@ export default function JalSetuV6() {
           <div style={{ background:C.deepBlue, position:"fixed", top:0, left:0, right:0, height:"56px", display:"flex", alignItems:"center", padding:"0 1rem", zIndex:101, gap:"0.75rem" }}>
             <button onClick={() => setShowResults(false)} style={{ background:"rgba(255,255,255,0.15)", border:"none", color:"#fff", borderRadius:"7px", padding:"0.42rem 0.8rem", cursor:"pointer", fontFamily:"'IBM Plex Mono', monospace", fontSize:"0.75rem" }}>← Back</button>
             <span style={{ fontFamily:"'Barlow Condensed', sans-serif", fontWeight:700, color:"#fff", fontSize:"1.05rem" }}>Assessment Results</span>
+            <button onClick={handleExportPDF} style={{ marginLeft:"auto", background:"rgba(255,255,255,0.2)", border:"1px solid rgba(255,255,255,0.25)", color:"#fff", borderRadius:"7px", padding:"0.42rem 0.8rem", cursor:"pointer", fontFamily:"'IBM Plex Mono', monospace", fontSize:"0.72rem", fontWeight:600 }}>📄 PDF</button>
           </div>
           <ResultsPanel isMobile={isMobile} derived={derived} />
         </div>
@@ -1207,6 +1486,14 @@ export default function JalSetuV6() {
                 onMouseEnter={e => e.target.style.borderColor=C.hydroBlue}
                 onMouseLeave={e => e.target.style.borderColor=C.lightBorder}
               >← Back</button>
+            )}
+            {step === 4 && !isMobile && (
+              <button onClick={handleExportPDF}
+                style={{ flex:"0 0 auto", padding:"0.72rem 1rem", background:C.pureWhite, border:`1.5px solid ${C.hydroBlue}40`, borderRadius:"9px", color:C.hydroBlue, fontFamily:"'IBM Plex Mono', monospace", fontSize:"0.78rem", cursor:"pointer", fontWeight:600, whiteSpace:"nowrap" }}
+                onMouseEnter={e => e.target.style.background=`${C.hydroBlue}10`}
+                onMouseLeave={e => e.target.style.background=C.pureWhite}
+                title="Download PDF assessment report including ML prediction"
+              >📄 PDF</button>
             )}
             <button onClick={() => { if (step < 4) setStep(s => s+1); else if (isMobile) setShowResults(true); }}
               style={{ flex:1, padding:"0.72rem 1rem", background: step===4 ? C.rechargeGreen : C.hydroBlue, border:"none", borderRadius:"9px", color:"#fff", fontFamily:"'IBM Plex Mono', monospace", fontSize: isMobile ? "0.78rem" : "0.82rem", cursor:"pointer", fontWeight:700, whiteSpace:"nowrap", overflow:"hidden", textOverflow:"ellipsis" }}

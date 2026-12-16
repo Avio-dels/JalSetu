@@ -22,3 +22,9 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Machine-learning runtime artifacts (regenerate via ml/pipeline)
+ml/data/raw/
+ml/artifacts/
+__pycache__/
+*.pyc
