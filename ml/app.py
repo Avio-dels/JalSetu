@@ -7,7 +7,9 @@ Endpoints:
   GET  /health  &  /api/health         – health check + model metadata
   POST /api/predict                    – ML harvest prediction + structure
                                          recommendation + physics comparison +
-                                         local SHAP waterfall (volume model)
+                                         local SHAP waterfall (volume model).
+                                         ?include_structure_shap=true adds
+                                         per-class classifier SHAP.
 
 Run:  uvicorn ml.app:app --reload --port 8000
 """
@@ -16,6 +18,8 @@ from __future__ import annotations
 
 import json
 import os
+from functools import lru_cache
+from threading import Lock
 from typing import List, Optional
 
 import joblib
@@ -110,35 +114,48 @@ _structure_model = None   # Pipeline(preprocessor -> RandomForestClassifier)
 _shap_explainer_volume  = None
 _shap_explainer_structure = None
 _VOLUME_FEAT_NAMES = None
+_STRUCTURE_FEAT_NAMES = None
+_load_lock = Lock()
 
 
 def _load_models():
     global _volume_model, _structure_model, _shap_explainer_volume, _shap_explainer_structure
-    global _VOLUME_FEAT_NAMES
+    global _VOLUME_FEAT_NAMES, _STRUCTURE_FEAT_NAMES
 
     if _volume_model is not None:
         return
-    if not os.path.exists(VOLUME_PATH) or not os.path.exists(STRUCTURE_PATH):
-        raise RuntimeError(
-            "Model artefacts not found. Run `python -m ml.models` first."
+    with _load_lock:
+        if _volume_model is not None:      # another thread finished loading
+            return
+        if not os.path.exists(VOLUME_PATH) or not os.path.exists(STRUCTURE_PATH):
+            raise RuntimeError(
+                "Model artefacts not found. Run `python -m ml.models` first."
+            )
+        volume_model = joblib.load(VOLUME_PATH)
+        structure_model = joblib.load(STRUCTURE_PATH)
+
+        _VOLUME_FEAT_NAMES = get_encoded_feature_names(
+            volume_model.named_steps["preprocessor"]
         )
-    _volume_model = joblib.load(VOLUME_PATH)
-    _structure_model = joblib.load(STRUCTURE_PATH)
+        _STRUCTURE_FEAT_NAMES = get_encoded_feature_names(
+            structure_model.named_steps["preprocessor"]
+        )
 
-    preprocessor = _volume_model.named_steps["preprocessor"]
-    _VOLUME_FEAT_NAMES = get_encoded_feature_names(preprocessor)
+        # SHAP TreeExplainers (exact game-theoretic attributions)
+        _shap_explainer_volume = shap.TreeExplainer(
+            volume_model.named_steps["regressor"]
+        )
+        _shap_explainer_structure = shap.TreeExplainer(
+            structure_model.named_steps["classifier"]
+        )
 
-    # SHAP TreeExplainers (same preprocessor-transform space for both models)
-    _shap_explainer_volume = shap.TreeExplainer(
-        _volume_model.named_steps["regressor"]
-    )
-    _shap_explainer_structure = shap.TreeExplainer(
-        _structure_model.named_steps["classifier"]
-    )
+        _volume_model = volume_model
+        _structure_model = structure_model
+        _volume_shap_values_cached.cache_clear()
 
-    print("[ml.app] models loaded:\n"
-          f"  volume     -> {os.path.basename(VOLUME_PATH)}\n"
-          f"  structure  -> {os.path.basename(STRUCTURE_PATH)}")
+        print("[ml.app] models loaded:\n"
+              f"  volume     -> {os.path.basename(VOLUME_PATH)}\n"
+              f"  structure  -> {os.path.basename(STRUCTURE_PATH)}")
 
 
 def _frame_from_request(req: PredictRequest) -> pd.DataFrame:
@@ -152,19 +169,28 @@ def _frame_from_request(req: PredictRequest) -> pd.DataFrame:
     return df
 
 
-def _shap_waterfall_volume(df_row: pd.DataFrame) -> List[dict]:
+@lru_cache(maxsize=256)
+def _volume_shap_values_cached(flat_key: tuple) -> tuple:
     """
-    Compute local SHAP values for the volume regressor for a single row.
-    Returns a list of {feature, value, shap_value, effect} dicts sorted by
-    |shap| descending — enough for a client-side waterfall chart.
+    Local TreeSHAP values for one encoded feature vector, cached by value.
+    Repeat requests with identical inputs skip the TreeExplainer call.
     """
-    X_enc = _volume_model.named_steps["preprocessor"].transform(df_row)
+    X_enc = np.asarray(flat_key, dtype=float).reshape(1, -1)
     shap_values = _shap_explainer_volume.shap_values(X_enc)
     if isinstance(shap_values, np.ndarray) and shap_values.ndim >= 3:
         shap_values = shap_values.mean(axis=0)
-    values = np.asarray(shap_values).reshape(-1)
+    return tuple(float(v) for v in np.asarray(shap_values).reshape(-1))
 
-    # Build waterfall entries
+
+def _shap_waterfall_volume(X_enc: np.ndarray, df_row: pd.DataFrame) -> List[dict]:
+    """
+    Compute local SHAP values for the volume regressor for a single row.
+    Returns a list of {feature, value, shap_value} dicts sorted by
+    |shap| descending — enough for a client-side waterfall chart.
+    """
+    key = tuple(float(v) for v in X_enc.reshape(-1))
+    values = _volume_shap_values_cached(key)
+
     entries = []
     for name, sv in zip(_VOLUME_FEAT_NAMES, values):
         # Value of that feature for this row (raw, pre-one-hot)
@@ -180,14 +206,13 @@ def _shap_waterfall_volume(df_row: pd.DataFrame) -> List[dict]:
     return entries[:20]
 
 
-def _structure_explanation(df_row: pd.DataFrame) -> List[dict]:
+def _structure_explanation(X_enc: np.ndarray) -> List[dict]:
     """
     Local SHAP for the structure classifier: return per-class SHAP vectors
     for each class so the UI can show why that structure won.
     Labels are aligned to the model's `classes_` order (mismatched before).
     """
     model_classes = list(_structure_model.named_steps["classifier"].classes_)
-    X_enc = _structure_model.named_steps["preprocessor"].transform(df_row)
     raw = _shap_explainer_structure.shap_values(X_enc)
 
     if isinstance(raw, np.ndarray) and raw.ndim == 3:
@@ -203,7 +228,7 @@ def _structure_explanation(df_row: pd.DataFrame) -> List[dict]:
         cls = model_classes[ci] if ci < len(model_classes) else f"class_{ci}"
         entries = [
             {"feature": name, "shap_value": round(float(v), 6)}
-            for name, v in zip(_VOLUME_FEAT_NAMES, vec)
+            for name, v in zip(_STRUCTURE_FEAT_NAMES, vec)
         ]
         entries.sort(key=lambda e: abs(e["shap_value"]), reverse=True)
         out.append({"class": cls, "top": entries[:12]})
@@ -232,22 +257,37 @@ def health():
 
 
 @app.post("/api/predict")
-def predict(req: PredictRequest):
+def predict(req: PredictRequest, include_structure_shap: bool = False):
+    """
+    Predict harvest volume + recommended structure.
+
+    `include_structure_shap` defaults to False because the web UI only renders
+    the volume SHAP waterfall; set it true to also get per-class classifier SHAP.
+    """
     _load_models()
 
     df_row = _frame_from_request(req)
 
-    # ── volume regressor ───────────────────────────────────────────────────────
-    ml_volume = float(_volume_model.predict(df_row)[0])
+    # Transform once per model (avoids repeated ColumnTransformer work)
+    vol_pre = _volume_model.named_steps["preprocessor"]
+    vol_reg = _volume_model.named_steps["regressor"]
+    X_vol = vol_pre.transform(df_row)
 
-    # ── structure classifier ───────────────────────────────────────────────────
-    cls_proba = _structure_model.predict_proba(df_row)[0]  # aligned to classes_
-    classes = list(_structure_model.named_steps["classifier"].classes_)
+    struct_pre = _structure_model.named_steps["preprocessor"]
+    struct_clf = _structure_model.named_steps["classifier"]
+    X_struct = struct_pre.transform(df_row)
+
+    # ── volume regressor ─────────────────────────────────────────────────────
+    ml_volume = float(vol_reg.predict(X_vol)[0])
+
+    # ── structure classifier ──────────────────────────────────────────────────
+    cls_proba = struct_clf.predict_proba(X_struct)[0]  # aligned to classes_
+    classes = list(struct_clf.classes_)
     proba_map = {str(c): round(float(p), 4) for c, p in zip(classes, cls_proba)}
-    ml_label = str(_structure_model.predict(df_row)[0])
+    ml_label = str(classes[int(np.argmax(cls_proba))])
     confidence = proba_map.get(ml_label, 0.0)
 
-    # ── physics baseline (optional client-provided, else server computes) ──────
+    # ── physics baseline (optional client-provided, else server computes) ──
     if req.physics_harvest_m3 is not None:
         physics_volume = float(req.physics_harvest_m3)
     else:
@@ -256,9 +296,10 @@ def predict(req: PredictRequest):
             * (1 - req.first_flush_pct / 100.0) / 1000.0
         )
 
-    # ── SHAP ───────────────────────────────────────────────────────────────────
-    waterfall = _shap_waterfall_volume(df_row)
-    structure_shap = _structure_explanation(df_row)
+    # ── SHAP ──────────────────────────────────────────────────────────────────
+    explanation = {"volume_waterfall": _shap_waterfall_volume(X_vol, df_row)}
+    if include_structure_shap:
+        explanation["structure_shap"] = _structure_explanation(X_struct)
 
     return {
         "model_version": MODEL_VERSION,
@@ -276,10 +317,7 @@ def predict(req: PredictRequest):
             "delta_ml_vs_physics_m3": round(ml_volume - physics_volume, 2),
             "delta_pct": round((ml_volume - physics_volume) / max(physics_volume, 1e-6) * 100, 2),
         },
-        "explanation": {
-            "volume_waterfall": waterfall,
-            "structure_shap": structure_shap,
-        },
+        "explanation": explanation,
     }
 
 
