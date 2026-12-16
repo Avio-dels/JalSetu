@@ -13,8 +13,7 @@ Outputs saved to ml/artifacts/:
 """
 
 from __future__ import annotations
-import json, os
-import numpy as np
+import os
 import pandas as pd
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.metrics import (
@@ -23,9 +22,9 @@ from sklearn.metrics import (
 )
 
 from .common import (
-    load_dataset, get_features_targets, build_preprocessor,
-    get_encoded_feature_names, train_test_splitter,
-    cross_validate_model, save_model,
+    load_dataset, get_features_targets, train_test_splitter,
+    cross_validate_model, build_pipeline, feature_importance_frame,
+    write_json, save_model,
     ARTIFACTS, TARGET_CLASSIFY,
 )
 
@@ -49,10 +48,11 @@ def train_structure_model(random_state: int = 42) -> dict:
 
     X, y = get_features_targets(df, target_col=TARGET_CLASSIFY)
     print(f"  Target: {TARGET_CLASSIFY}")
-    print(f"  Class distribution:")
+    print("  Class distribution:")
     dist = y.value_counts(normalize=True)
+    counts = y.value_counts()
     for cls, frac in dist.items():
-        print(f"    {cls:20s}  {frac:.3f}  (n={y.value_counts()[cls]})")
+        print(f"    {cls:20s}  {frac:.3f}  (n={counts[cls]})")
 
     # ── 2. Train/test split (stratified) ───────────────────────────────────────
     print("\n[2/6] Stratified train/test split (80/20) ...")
@@ -63,20 +63,14 @@ def train_structure_model(random_state: int = 42) -> dict:
 
     # ── 3. Build pipeline ──────────────────────────────────────────────────────
     print("\n[3/6] Building pipeline (ColumnTransformer + RandomForestClassifier) ...")
-    preprocessor = build_preprocessor()
-    classifier = RandomForestClassifier(
+    pipeline = build_pipeline("classifier", RandomForestClassifier(
         n_estimators=300,
         max_depth=None,
         min_samples_leaf=5,
         class_weight="balanced",     # critical: recharge_trench is 2.3%
         n_jobs=-1,
         random_state=random_state,
-    )
-    from sklearn.pipeline import Pipeline
-    pipeline = Pipeline([
-        ("preprocessor", preprocessor),
-        ("classifier",   classifier),
-    ])
+    ))
 
     # ── 4. Fit ─────────────────────────────────────────────────────────────────
     print("\n[4/6] Fitting model ...")
@@ -140,32 +134,19 @@ def train_structure_model(random_state: int = 42) -> dict:
     print(f"  CV F1-macro = {cv_result['mean']:.4f} ± {cv_result['std']:.4f}")
 
     # ── Feature importance ─────────────────────────────────────────────────────
-    feat_names = get_encoded_feature_names(preprocessor)
-    importances = pipeline.named_steps["classifier"].feature_importances_
-    fi_df = pd.DataFrame({
-        "feature":    feat_names,
-        "importance": np.round(importances, 6),
-    }).sort_values("importance", ascending=False).reset_index(drop=True)
+    fi_df = feature_importance_frame(pipeline, "classifier")
     metrics["top_10_features"] = fi_df.head(10).to_dict("records")
 
     # ── 6. Save ────────────────────────────────────────────────────────────────
     print("\n[6/6] Saving artefacts ...")
-    os.makedirs(ARTIFACTS, exist_ok=True)
     save_model(pipeline, "structure_classifier")
-
-    eval_path = os.path.join(ARTIFACTS, "structure_eval.json")
-    with open(eval_path, "w", encoding="utf-8") as f:
-        json.dump(metrics, f, indent=2)
-    print(f"  [saved] {eval_path}")
+    write_json(os.path.join(ARTIFACTS, "structure_eval.json"), metrics)
 
     fi_path = os.path.join(ARTIFACTS, "structure_feature_importance.csv")
     fi_df.to_csv(fi_path, index=False)
     print(f"  [saved] {fi_path}")
 
-    cv_path = os.path.join(ARTIFACTS, "structure_cv.json")
-    with open(cv_path, "w", encoding="utf-8") as f:
-        json.dump(cv_result, f, indent=2)
-    print(f"  [saved] {cv_path}")
+    write_json(os.path.join(ARTIFACTS, "structure_cv.json"), cv_result)
 
     cm_path = os.path.join(ARTIFACTS, "structure_confusion_matrix.csv")
     cm_df.to_csv(cm_path)

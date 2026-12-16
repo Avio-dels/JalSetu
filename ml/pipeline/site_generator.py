@@ -22,15 +22,12 @@ stays constant — the intended dataset key (location, time period).
 
 from __future__ import annotations
 
-import os
-import sys
 import zlib
 
 import numpy as np
 import pandas as pd
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from config import (  # noqa: E402
+from ..config import (
     AREA_LOGNORM_MU,
     AREA_LOGNORM_SIGMA,
     AREA_MAX,

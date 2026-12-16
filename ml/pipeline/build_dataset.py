@@ -24,31 +24,16 @@ Outputs
 from __future__ import annotations
 
 import os
-import sys
 
 import numpy as np
 import pandas as pd
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-# Windows consoles default to cp1252 — force UTF-8 so reports print cleanly.
-if sys.stdout and hasattr(sys.stdout, "reconfigure"):
-    try:
-        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-    except Exception:
-        pass
-
-from config import (  # noqa: E402
-    PROCESSED_DIR,
-    REPORTS_DIR,
-    STATIONS,
-    STRUCTURE_LABELS,
-)
-from pipeline.cleaning import CATEGORICAL_COLS, CONTINUOUS_COLS, CleaningLog, clean  # noqa: E402
-from pipeline.labels import add_structure_labels  # noqa: E402
-from pipeline.physics import add_physics_and_deviations  # noqa: E402
-from pipeline.rainfall import fetch_rainfall  # noqa: E402
-from pipeline.site_generator import generate_site_profiles  # noqa: E402
+from ..config import PROCESSED_DIR, REPORTS_DIR
+from .cleaning import CATEGORICAL_COLS, CONTINUOUS_COLS, CleaningLog, clean
+from .labels import add_structure_labels
+from .physics import add_physics_and_deviations
+from .rainfall import fetch_rainfall
+from .site_generator import generate_site_profiles
 
 DATASET_CSV = os.path.join(PROCESSED_DIR, "jalsetu_ml_dataset.csv")
 DATASET_PARQUET = os.path.join(PROCESSED_DIR, "jalsetu_ml_dataset.parquet")
@@ -189,7 +174,9 @@ def write_outputs(sites: pd.DataFrame, clog: CleaningLog) -> None:
     sites.to_csv(DATASET_CSV, index=False)
     try:
         sites.to_parquet(DATASET_PARQUET, index=False)
+        parquet_written = True
     except ImportError:
+        parquet_written = False
         print("  (pyarrow not installed — skipping parquet)")
 
     # ── Data dictionary ──────────────────────────────────────────────────────
@@ -216,7 +203,8 @@ def write_outputs(sites: pd.DataFrame, clog: CleaningLog) -> None:
     write_summary(sites, clog)
 
     print(f"\n✓ Dataset        → {DATASET_CSV}")
-    print(f"✓ Parquet        → {DATASET_PARQUET}")
+    if parquet_written:
+        print(f"✓ Parquet        → {DATASET_PARQUET}")
     print(f"✓ Data dict      → {DICT_CSV}")
     print(f"✓ Cleaning log   → {CLEAN_LOG_MD}")
     print(f"✓ Summary        → {SUMMARY_MD}")

@@ -30,15 +30,10 @@ binary (expert judgement / mixed suitability), so the classifier cannot attain
 
 from __future__ import annotations
 
-import os
-import sys
-
 import numpy as np
 import pandas as pd
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-from pipeline.physics import recharge_score  # noqa: E402
+from .physics import recharge_score
 
 FLIP_RATE = 0.05
 

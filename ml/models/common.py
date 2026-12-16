@@ -10,6 +10,7 @@ Shared helpers for volume regressor and structure classifier:
 """
 
 from __future__ import annotations
+import json
 import os
 import joblib
 import numpy as np
@@ -152,6 +153,37 @@ def save_model(pipeline: Pipeline, name: str) -> str:
     os.makedirs(ARTIFACTS, exist_ok=True)
     path = os.path.join(ARTIFACTS, f"{name}.joblib")
     joblib.dump(pipeline, path)
+    print(f"  [saved] {path}")
+    return path
+
+
+def build_pipeline(step_name: str, estimator) -> Pipeline:
+    """Assemble preprocessor + estimator with the expected named step."""
+    return Pipeline([
+        ("preprocessor", build_preprocessor()),
+        (step_name, estimator),
+    ])
+
+
+def feature_importance_frame(pipeline: Pipeline, step_name: str) -> pd.DataFrame:
+    """Encoded features ranked by the fitted tree estimator's importances."""
+    preprocessor = pipeline.named_steps["preprocessor"]
+    importances = pipeline.named_steps[step_name].feature_importances_
+    return (
+        pd.DataFrame({
+            "feature": get_encoded_feature_names(preprocessor),
+            "importance": np.round(importances, 6),
+        })
+        .sort_values("importance", ascending=False)
+        .reset_index(drop=True)
+    )
+
+
+def write_json(path: str, payload) -> str:
+    """Write a JSON artifact (creating parent dirs) and return the path."""
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(payload, f, indent=2)
     print(f"  [saved] {path}")
     return path
 

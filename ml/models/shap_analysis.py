@@ -119,15 +119,14 @@ def compute_shap_structure(n_test_sample: int = 200, random_state: int = 42) -> 
 
     # For classifiers with multi-output, shap_values is list of arrays (one per class)
     shap_values_raw = explainer.shap_values(X_shap)
-    # For scikit-learn ≥1.3 RFClassifier with >2 classes, returns (n_classes, n_samples, n_features)
+    # Recent SHAP returns (n_samples, n_features, n_classes) for multiclass trees.
     if isinstance(shap_values_raw, np.ndarray) and shap_values_raw.ndim == 3:
-        # Mean absolute across classes for global ranking
-        mean_abs_all = np.abs(shap_values_raw).mean(axis=(0, 2))  # per-class mean → per-feature
-        shap_global = mean_abs_all
-        # Per-class SHAP for local: report class with highest SHAP (most different from average)
+        # Mean |SHAP| across samples (0) and classes (2) → per-feature (n_features,)
+        shap_global = np.abs(shap_values_raw).mean(axis=(0, 2))
     elif isinstance(shap_values_raw, list):
         stacked = np.stack(shap_values_raw, axis=0)  # (n_classes, n_samples, n_features)
-        shap_global = np.abs(stacked).mean(axis=(0, 2))
+        # Mean |SHAP| across classes (0) and samples (1) → per-feature (n_features,)
+        shap_global = np.abs(stacked).mean(axis=(0, 1))
     else:
         shap_global = np.abs(shap_values_raw).mean(axis=0)
 
