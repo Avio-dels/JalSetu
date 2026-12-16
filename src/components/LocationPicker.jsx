@@ -1,4 +1,4 @@
-import { useState, useCallback, memo } from "react";
+import { useState, useCallback, useRef, useEffect, memo } from "react";
 import { MapContainer, TileLayer, Marker, useMapEvents, useMap } from "react-leaflet";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
@@ -35,7 +35,9 @@ function DraggableMarker({ position, onDragEnd }) {
 
 function MapRecenter({ position }) {
   const map = useMap();
-  map.setView(position, 12);
+  useEffect(() => {
+    map.setView(position, 12);
+  }, [map, position]);
   return null;
 }
 
@@ -51,46 +53,100 @@ function LocationPicker({ onLocationConfirm, isMobile }) {
   const [pincodeLoading, setPincodeLoading] = useState(false);
   const [pincodeError, setPincodeError] = useState(null);
 
-  const fetchLocationData = useCallback(async (lat, lon) => {
-    setFetching(true);
+  // Debounce + cache external calls: dragging fires many events and Nominatim
+  // asks for <= 1 request/sec. Results are cached per rounded coordinate pair.
+  const fetchCache = useRef(new Map());
+  const debounceTimer = useRef(null);
+  const requestSeq = useRef(0);
+
+  const loadLocationData = useCallback(async (lat, lon, key, seq) => {
+    const today = new Date();
+    const start = new Date(today.getTime() - 5 * 365.25 * 24 * 60 * 60 * 1000);
+    const iso = (d) => d.toISOString().split("T")[0];
     try {
-      const [rainRes, geoRes] = await Promise.all([
+      const [rainSettled, geoSettled] = await Promise.allSettled([
         fetch(
-          `https://archive-api.open-meteo.com/v1/archive?latitude=${lat}&longitude=${lon}&start_date=${
-            new Date(Date.now() - 5 * 365.25 * 24 * 60 * 60 * 1000).toISOString().split("T")[0]
-          }&end_date=${new Date().toISOString().split("T")[0]}&daily=rain_sum&timezone=auto`
+          `https://archive-api.open-meteo.com/v1/archive?latitude=${lat}&longitude=${lon}&start_date=${iso(start)}&end_date=${iso(today)}&daily=rain_sum&timezone=auto`
         ),
         fetch(
           `https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lon}&format=json`
         ),
       ]);
 
-      const rainData = await rainRes.json();
-      const geoData = await geoRes.json();
-
-      if (rainData?.daily?.rain_sum) {
-        const daily = rainData.daily.rain_sum;
-        const byYear = {};
-        const dates = rainData.daily.time;
-        for (let i = 0; i < dates.length; i++) {
-          const y = dates[i].slice(0, 4);
-          if (!byYear[y]) byYear[y] = 0;
-          byYear[y] += daily[i] || 0;
+      let rain = null;
+      if (rainSettled.status === "fulfilled" && rainSettled.value.ok) {
+        const rainData = await rainSettled.value.json();
+        const daily = rainData?.daily?.rain_sum;
+        const dates = rainData?.daily?.time;
+        if (daily && dates) {
+          const byYear = {};
+          for (let i = 0; i < dates.length; i++) {
+            const y = dates[i].slice(0, 4);
+            byYear[y] = (byYear[y] || 0) + (daily[i] || 0);
+          }
+          const years = Object.values(byYear).filter(v => v > 0);
+          rain = years.length > 0
+            ? Math.round(years.reduce((a, b) => a + b, 0) / years.length)
+            : 0;
         }
-        const years = Object.values(byYear).filter(v => v > 0);
-        const avg = years.length > 0 ? Math.round(years.reduce((a, b) => a + b, 0) / years.length) : 0;
-        setRainfall(avg);
       }
 
-      if (geoData?.address) {
-        const a = geoData.address;
-        const parts = [a.village || a.town || a.city || a.county, a.state, a.country].filter(Boolean);
-        setLocationName(parts.join(", "));
+      let name = null;
+      if (geoSettled.status === "fulfilled" && geoSettled.value.ok) {
+        const geoData = await geoSettled.value.json();
+        const a = geoData?.address;
+        if (a) {
+          name = [a.village || a.town || a.city || a.county, a.state, a.country]
+            .filter(Boolean)
+            .join(", ");
+        }
       }
+
+      if (seq !== requestSeq.current) return; // superseded by a newer request
+      if (rain !== null || name !== null) {
+        fetchCache.current.set(key, { rainfall: rain, locationName: name });
+        if (fetchCache.current.size > 50) {
+          fetchCache.current.delete(fetchCache.current.keys().next().value);
+        }
+      }
+      setRainfall(rain);
+      if (name !== null) setLocationName(name);
     } catch {
-      setRainfall(null);
+      if (seq === requestSeq.current) setRainfall(null);
+    } finally {
+      if (seq === requestSeq.current) setFetching(false);
     }
-    setFetching(false);
+  }, []);
+
+  const fetchLocationData = useCallback((lat, lon, immediate = false) => {
+    // Round to 3 decimals (~110 m): dragging within a neighbourhood hits the
+    // same cache entry, and Open-Meteo's rainfall grid is much coarser anyway.
+    const rlat = Math.round(lat * 1000) / 1000;
+    const rlon = Math.round(lon * 1000) / 1000;
+    const key = `${rlat},${rlon}`;
+
+    if (debounceTimer.current) clearTimeout(debounceTimer.current);
+
+    setFetching(true);
+    const run = () => {
+      const cached = fetchCache.current.get(key);
+      if (cached) {
+        requestSeq.current += 1; // invalidate any request still in flight
+        if (cached.rainfall !== null) setRainfall(cached.rainfall);
+        if (cached.locationName !== null) setLocationName(cached.locationName);
+        setFetching(false);
+        return;
+      }
+      const seq = ++requestSeq.current;
+      loadLocationData(rlat, rlon, key, seq);
+    };
+
+    if (immediate) run();
+    else debounceTimer.current = setTimeout(run, 500);
+  }, [loadLocationData]);
+
+  useEffect(() => () => {
+    if (debounceTimer.current) clearTimeout(debounceTimer.current);
   }, []);
 
   const handleGPS = useCallback(() => {
@@ -102,7 +158,7 @@ function LocationPicker({ onLocationConfirm, isMobile }) {
         setPosition([lat, lon]);
         setShowMap(true);
         setGpsLoading(false);
-        fetchLocationData(lat, lon);
+        fetchLocationData(lat, lon, true);
       },
       (err) => {
         setGpsLoading(false);
@@ -146,7 +202,7 @@ function LocationPicker({ onLocationConfirm, isMobile }) {
           const lon = parseFloat(geoData[0].lon);
           setPosition([lat, lon]);
           setShowMap(true);
-          fetchLocationData(lat, lon);
+          fetchLocationData(lat, lon, true);
         } else {
           setPincodeError("Could not find coordinates for this pincode. Try the map instead.");
         }

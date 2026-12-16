@@ -1,9 +1,9 @@
-import { useState, useEffect, useCallback, useRef, memo, lazy, Suspense } from "react";
-import LocationPicker from "./components/LocationPicker";
+import { useState, useEffect, useCallback, useMemo, useRef, memo, lazy, Suspense } from "react";
 
 // Heavy / rarely-needed modules are loaded on demand to keep the initial bundle small.
 const HelpModal = lazy(() => import("./components/HelpModal"));
 const MonthlyCharts = lazy(() => import("./components/MonthlyCharts"));
+const LocationPicker = lazy(() => import("./components/LocationPicker"));
 
 // ─── PALETTE ──────────────────────────────────────────────────────────────────
 const C = {
@@ -499,7 +499,13 @@ function Step1Panel({ district, setDistrict, rainfall, setRainfall, slope, setSl
     <div>
       <SecTitle icon="📍">Where is your building?</SecTitle>
 
-      <LocationPicker onLocationConfirm={onLocationConfirm} isMobile={isMobile} />
+      <Suspense fallback={
+        <div style={{ marginBottom: "1rem", width: "100%", padding: isMobile ? "0.85rem 1rem" : "0.75rem 1.25rem", border: "2px dashed #42A5F5", borderRadius: "12px", background: "linear-gradient(135deg, #F0F7FF, #E8F4FD)", color: "#0F4C81", textAlign: "center", fontFamily: "'IBM Plex Mono', monospace", fontSize: isMobile ? "0.8rem" : "0.85rem", fontWeight: 600 }}>
+          Loading location picker…
+        </div>
+      }>
+        <LocationPicker onLocationConfirm={onLocationConfirm} isMobile={isMobile} />
+      </Suspense>
 
       <div style={{ fontSize: "0.68rem", color: C.structGrey, marginBottom: "1rem", textAlign: "center" }}>
         — or enter details manually —
@@ -850,7 +856,7 @@ function MlPanel({ ml, loading, error, isMobile }) {
 }
 
 // ─── RESULTS PANEL — also defined at module level ─────────────────────────────
-function ResultsPanel({ isMobile, derived }) {
+const ResultsPanel = memo(function ResultsPanel({ isMobile, derived }) {
   const [activeTab, setActiveTab] = useState("overview");
   const { annualRunoff, annualDemand, dailyDemand, lpcd, firstFlushPct, wse, reliability,
     nonPotableWse, nonPotablePct, tankSize, tankSizeRatio, tankSizeDryPd, totalArea,
@@ -1112,7 +1118,7 @@ function ResultsPanel({ isMobile, derived }) {
       )}
     </div>
   );
-}
+});
 
 // ─── MAIN APP ─────────────────────────────────────────────────────────────────
 export default function JalSetuV6() {
@@ -1177,50 +1183,69 @@ export default function JalSetuV6() {
     }
   }, []);
 
-  // ── All derived values ──
-  const gwInfo        = GW_ZONES[district] || GW_ZONES["Custom"];
-  const gwDepth       = district === "Custom" ? (parseFloat(customGW) || 0) : (gwInfo.depth || 0);
-  const rainNum       = parseFloat(rainfall) || 0;
-  const popNum        = Math.max(parseInt(population) || 0, 0);
-  const slopeNum      = parseFloat(slope) || 0;
-  const ffFactor      = Math.min((parseFloat(firstFlushPct) || 0) / 100, 0.25);
-  const dryMos        = Math.min(parseInt(dryMonths) || 8, 11);
-  const lpcd          = (customLPCD !== "" && !isNaN(parseFloat(customLPCD)) && parseFloat(customLPCD) > 0)
-                          ? parseFloat(customLPCD) : BUILDING_TYPES[buildingType].lpcd;
-  const nonPotablePct = BUILDING_TYPES[buildingType].nonPotablePct;
-  const totalArea     = roofBlocks.reduce((s, b) => s + Math.max((parseFloat(b.length)||0)*(parseFloat(b.width)||0),0), 0);
-  const weightedC     = totalArea > 0
-    ? roofBlocks.reduce((s,b) => { const a=Math.max((parseFloat(b.length)||0)*(parseFloat(b.width)||0),0); return s+a*(RUNOFF_COEFFICIENTS[b.roofType]?.C||0.80); }, 0) / totalArea
-    : 0.80;
-  const annualRunoff  = calcMultiBlockRunoff(roofBlocks, rainNum, ffFactor);
-  const monthlyRunoff = calcMonthlyRunoff(rainNum, totalArea, weightedC, ffFactor);
-  const dailyDemand   = (popNum * lpcd) / 1000;
-  const annualDemand  = dailyDemand * 365;
-  const supplyRatio   = annualDemand > 0 ? annualRunoff / annualDemand : 0;
-  const tankSizeRatio = calcRatioTank(annualRunoff, annualDemand);
-  const tankSizeDryPd = calcDryPeriodTank(popNum, lpcd, dryMos);
-  const tankSize      = Math.max(tankSizeRatio, tankSizeDryPd);
-  const waterBalance  = calcWaterBalance(monthlyRunoff, dailyDemand, tankSize);
-  const wse           = calcWSE(waterBalance);
-  const reliability   = calcReliability(waterBalance);
-  const rScore        = calcRechargeScore(gwDepth, soilType, slopeNum, rainNum);
-  const rRec          = calcRechargeRec(rScore, gwDepth, soilType, slopeNum);
-  const dp            = calcDesignParams(totalArea, tankSize, weightedC, rainNum);
-  const nonPotableAnn = annualDemand * nonPotablePct;
-  const nonPotableWse = nonPotableAnn > 0 ? Math.min((annualRunoff / nonPotableAnn) * 100, 100).toFixed(1) : "0";
-  const rechargeColor = gwInfo.recharge === "Good" ? C.rechargeGreen : gwInfo.recharge === "Poor" ? C.overflowRed : gwInfo.recharge === "Unknown" ? C.structGrey : C.soilAmber;
-  const priorityColor = rRec.priority === "HIGH" ? C.rechargeGreen : rRec.priority === "MEDIUM" ? C.soilAmber : C.structGrey;
+  // ── All derived values (memoised so ResultsPanel only re-renders on real changes) ──
+  const derived = useMemo(() => {
+    const gwInfo        = GW_ZONES[district] || GW_ZONES["Custom"];
+    const gwDepth       = district === "Custom" ? (parseFloat(customGW) || 0) : (gwInfo.depth || 0);
+    const rainNum       = parseFloat(rainfall) || 0;
+    const popNum        = Math.max(parseInt(population) || 0, 0);
+    const slopeNum      = parseFloat(slope) || 0;
+    const ffFactor      = Math.min((parseFloat(firstFlushPct) || 0) / 100, 0.25);
+    const dryMos        = Math.min(parseInt(dryMonths) || 8, 11);
+    const lpcd          = (customLPCD !== "" && !isNaN(parseFloat(customLPCD)) && parseFloat(customLPCD) > 0)
+                            ? parseFloat(customLPCD) : BUILDING_TYPES[buildingType].lpcd;
+    const nonPotablePct = BUILDING_TYPES[buildingType].nonPotablePct;
+    const totalArea     = roofBlocks.reduce((s, b) => s + Math.max((parseFloat(b.length)||0)*(parseFloat(b.width)||0),0), 0);
+    const weightedC     = totalArea > 0
+      ? roofBlocks.reduce((s,b) => { const a=Math.max((parseFloat(b.length)||0)*(parseFloat(b.width)||0),0); return s+a*(RUNOFF_COEFFICIENTS[b.roofType]?.C||0.80); }, 0) / totalArea
+      : 0.80;
+    const annualRunoff  = calcMultiBlockRunoff(roofBlocks, rainNum, ffFactor);
+    const monthlyRunoff = calcMonthlyRunoff(rainNum, totalArea, weightedC, ffFactor);
+    const dailyDemand   = (popNum * lpcd) / 1000;
+    const annualDemand  = dailyDemand * 365;
+    const supplyRatio   = annualDemand > 0 ? annualRunoff / annualDemand : 0;
+    const tankSizeRatio = calcRatioTank(annualRunoff, annualDemand);
+    const tankSizeDryPd = calcDryPeriodTank(popNum, lpcd, dryMos);
+    const tankSize      = Math.max(tankSizeRatio, tankSizeDryPd);
+    const waterBalance  = calcWaterBalance(monthlyRunoff, dailyDemand, tankSize);
+    const wse           = calcWSE(waterBalance);
+    const reliability   = calcReliability(waterBalance);
+    const rScore        = calcRechargeScore(gwDepth, soilType, slopeNum, rainNum);
+    const rRec          = calcRechargeRec(rScore, gwDepth, soilType, slopeNum);
+    const dp            = calcDesignParams(totalArea, tankSize, weightedC, rainNum);
+    const nonPotableAnn = annualDemand * nonPotablePct;
+    const nonPotableWse = nonPotableAnn > 0 ? Math.min((annualRunoff / nonPotableAnn) * 100, 100).toFixed(1) : "0";
+    const rechargeColor = gwInfo.recharge === "Good" ? C.rechargeGreen : gwInfo.recharge === "Poor" ? C.overflowRed : gwInfo.recharge === "Unknown" ? C.structGrey : C.soilAmber;
+    const priorityColor = rRec.priority === "HIGH" ? C.rechargeGreen : rRec.priority === "MEDIUM" ? C.soilAmber : C.structGrey;
+    const primaryRoofMaterial = (() => {
+      let best = "RCC / Concrete (Flat)", bestArea = -1;
+      roofBlocks.forEach(b => {
+        const a = (parseFloat(b.length) || 0) * (parseFloat(b.width) || 0);
+        if (a > bestArea) { bestArea = a; best = b.roofType; }
+      });
+      return best;
+    })();
+
+    return {
+      annualRunoff, annualDemand, dailyDemand, lpcd, firstFlushPct, wse, reliability,
+      nonPotableWse, nonPotablePct, tankSize, tankSizeRatio, tankSizeDryPd, totalArea,
+      roofBlocks, weightedC, dp, gwDepth, gwInfo, rechargeColor, monthlyRunoff, waterBalance,
+      rScore, rRec, priorityColor, supplyRatio, dryMos, district, rainNum, slopeNum,
+      soilType, popNum, buildingType, ffFactor, primaryRoofMaterial,
+      mlResult, mlLoading, mlError,
+    };
+  }, [district, customGW, rainfall, population, slope, firstFlushPct, dryMonths,
+      buildingType, customLPCD, soilType, roofBlocks, mlResult, mlLoading, mlError]);
+
+  const {
+    annualRunoff, annualDemand, dailyDemand, lpcd, wse, reliability,
+    nonPotableWse, nonPotablePct, tankSize, tankSizeRatio, tankSizeDryPd, totalArea,
+    weightedC, dp, gwDepth, gwInfo, rechargeColor, monthlyRunoff, waterBalance,
+    rScore, rRec, supplyRatio, dryMos, rainNum, slopeNum,
+    popNum, primaryRoofMaterial,
+  } = derived;
 
   // ── ML fetch (Objective 5) — calls the FastAPI backend once inputs are final ──
-  const primaryRoofMaterial = (() => {
-    let best = "RCC / Concrete (Flat)", bestArea = -1;
-    roofBlocks.forEach(b => {
-      const a = (parseFloat(b.length) || 0) * (parseFloat(b.width) || 0);
-      if (a > bestArea) { bestArea = a; best = b.roofType; }
-    });
-    return best;
-  })();
-
   useEffect(() => {
     if (step !== 4) return;
     if (mlTimer.current) clearTimeout(mlTimer.current);
@@ -1265,15 +1290,6 @@ export default function JalSetuV6() {
       slopeNum, popNum, lpcd, dryMos, buildingType, primaryRoofMaterial, annualRunoff]);
 
   const steps = ["Location", "Your Roof", "Water Needs", "Soil & Ground"];
-
-  const derived = {
-    annualRunoff, annualDemand, dailyDemand, lpcd, firstFlushPct, wse, reliability,
-    nonPotableWse, nonPotablePct, tankSize, tankSizeRatio, tankSizeDryPd, totalArea,
-    roofBlocks, weightedC, dp, gwDepth, gwInfo, rechargeColor, monthlyRunoff, waterBalance,
-    rScore, rRec, priorityColor, supplyRatio, dryMos, district, rainNum, slopeNum,
-    soilType, popNum, buildingType, ffFactor,
-    mlResult, mlLoading, mlError,
-  };
 
   // ── PDF Export (wires ML prediction into the report) ────────────────────────
   const handleExportPDF = useCallback(async () => {
