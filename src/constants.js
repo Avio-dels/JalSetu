@@ -1,21 +1,47 @@
 // ─── PALETTE ──────────────────────────────────────────────────────────────────
 export const C = {
-  hydroBlue:    "#0F4C81",
-  monsoonBlue:  "#1565C0",
-  rainfallBlue: "#42A5F5",
-  aquiferTeal:  "#00A6A6",
+  // Primary brand
+  hydroBlue:      "#0F4C81",
+  hydroBlueLight: "#1E6BB8",
+  hydroBluePale:  "#E8F2FA",
+  monsoonBlue:    "#1565C0",
+  rainfallBlue:   "#42A5F5",
+  aquiferTeal:    "#00A6A6",
+  aquiferTealLight: "#26C6C6",
+  aquiferTealPale: "#E0F7F7",
+
+  // Neutral
   mistWhite:    "#F0F5FA",
   pureWhite:    "#FFFFFF",
   concreteGrey: "#CBD5E1",
   panelGrey:    "#F4F7FB",
   structGrey:   "#64748B",
   graphite:     "#1E293B",
-  rechargeGreen:"#2E7D32",
-  soilAmber:    "#D97706",
-  overflowRed:  "#C62828",
-  wseViolet:    "#6D28D9",
-  lightBorder:  "#E2E8F0",
-  deepBlue:     "#0A3560",
+  darkSlate:    "#0F172A",
+
+  // Semantic
+  rechargeGreen:    "#2E7D32",
+  rechargeGreenPale:"#E8F5E9",
+  soilAmber:        "#D97706",
+  soilAmberPale:    "#FFF8E1",
+  overflowRed:      "#C62828",
+  overflowRedPale:  "#FBE9E7",
+  wseViolet:        "#6D28D9",
+  wseVioletPale:    "#F3E8FF",
+  lightBorder:      "#E2E8F0",
+  deepBlue:         "#0A3560",
+
+  // Status
+  success: "#2E7D32",
+  warning: "#D97706",
+  error:   "#C62828",
+  info:    "#0F4C81",
+
+  // Shadows
+  shadowSm:    "0 1px 2px rgba(15,76,129,0.05)",
+  shadowMd:    "0 4px 12px rgba(15,76,129,0.08)",
+  shadowLg:    "0 8px 24px rgba(15,76,129,0.12)",
+  shadowFocus: "0 0 0 3px rgba(66,165,245,0.25)",
 };
 
 // ─── DOMAIN CONSTANTS ─────────────────────────────────────────────────────────
@@ -82,19 +108,52 @@ export const SOIL_DATA = {
 // ─── SHARED STYLES (module-level, stable references) ─────────────────────────
 export const inputStyle = {
   width: "100%", boxSizing: "border-box", background: C.pureWhite,
-  border: `1.5px solid ${C.concreteGrey}`, borderRadius: "8px", color: C.graphite,
-  padding: "0.65rem 0.9rem", fontSize: "1rem", fontFamily: "'IBM Plex Mono', monospace",
-  outline: "none", transition: "border-color 0.15s", lineHeight: "1.5",
+  border: `1.5px solid ${C.concreteGrey}`, borderRadius: "10px", color: C.graphite,
+  padding: "0.75rem 1rem", fontSize: "1rem", fontFamily: "'IBM Plex Mono', monospace",
+  outline: "none", transition: "all 0.15s ease", lineHeight: "1.5",
   WebkitAppearance: "none", MozAppearance: "none",
 };
+export const inputStyleError = { ...inputStyle, borderColor: C.overflowRed, background: C.overflowRedPale };
+export const inputStyleSuccess = { ...inputStyle, borderColor: C.rechargeGreen };
+
 export const selectStyle = {
   ...inputStyle, cursor: "pointer", appearance: "none",
   backgroundImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' stroke='%2364748B' stroke-width='1.5' fill='none' stroke-linecap='round'/%3E%3C/svg%3E")`,
-  backgroundRepeat: "no-repeat", backgroundPosition: "right 0.9rem center", paddingRight: "2.5rem",
+  backgroundRepeat: "no-repeat", backgroundPosition: "right 1rem center", paddingRight: "3rem",
 };
+
 export const labelStyle = {
-  display: "block", fontSize: "0.72rem", letterSpacing: "0.06em",
-  color: C.structGrey, marginBottom: "0.4rem", textTransform: "uppercase", fontWeight: 700,
+  display: "block", fontSize: "0.7rem", letterSpacing: "0.08em",
+  color: C.structGrey, marginBottom: "0.5rem", textTransform: "uppercase", fontWeight: 600,
 };
-export const fieldWrap = { marginBottom: "1.15rem" };
-export const noteStyle = { fontSize: "0.68rem", color: "#94a3b8", marginTop: "0.28rem", lineHeight: 1.5 };
+
+export const fieldWrap = { marginBottom: "1.25rem" };
+export const noteStyle = { fontSize: "0.68rem", color: "#94a3b8", marginTop: "0.35rem", lineHeight: 1.5 };
+
+// Card styles
+export const cardStyle = {
+  background: C.pureWhite,
+  border: `1px solid ${C.lightBorder}`,
+  borderRadius: "12px",
+  padding: "1.25rem",
+  boxShadow: C.shadowSm,
+  transition: "box-shadow 0.2s ease, border-color 0.2s ease",
+};
+export const cardStyleHover = { ...cardStyle, boxShadow: C.shadowMd, borderColor: C.hydroBlue + "40" };
+
+// Button styles
+export const btnPrimary = {
+  padding: "0.75rem 1.25rem", background: C.hydroBlue, border: "none", borderRadius: "10px",
+  color: "#fff", fontFamily: "'IBM Plex Mono', monospace", fontSize: "0.85rem",
+  cursor: "pointer", fontWeight: 700, transition: "all 0.15s ease",
+  display: "inline-flex", alignItems: "center", justifyContent: "center", gap: "0.5rem",
+};
+export const btnSecondary = {
+  ...btnPrimary, background: C.pureWhite, border: `1.5px solid ${C.lightBorder}`, color: C.structGrey,
+};
+export const btnGhost = {
+  ...btnPrimary, background: "transparent", border: "none", color: C.structGrey, padding: "0.5rem 0.75rem",
+};
+export const btnDanger = {
+  ...btnPrimary, background: C.overflowRedPale, border: `1px solid ${C.overflowRed}30`, color: C.overflowRed,
+};

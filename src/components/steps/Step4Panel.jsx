@@ -4,36 +4,110 @@ import { SecTitle, StableSelect } from "../ui";
 export default function Step4Panel({ soilType, setSoilType, rScore, rRec }) {
   return (
     <div>
-      <SecTitle icon="🌱">Your soil & groundwater</SecTitle>
+      <SecTitle icon="🪨">Subsurface Conditions</SecTitle>
 
       <div style={fieldWrap}>
         <label style={labelStyle}>Soil Type</label>
         <StableSelect value={soilType} onChange={setSoilType} options={Object.keys(SOIL_DATA)} />
-        <div style={noteStyle}>Not sure? "Loam" is a safe default for most areas</div>
+        <div style={noteStyle}>Determines percolation rate and recharge viability</div>
       </div>
 
-      <div style={{ background:`${SOIL_DATA[soilType].color}12`, border:`1px solid ${SOIL_DATA[soilType].color}35`, borderRadius:"9px", padding:"0.85rem 1rem", marginBottom:"1.15rem" }}>
-        <div style={{ fontSize:"0.62rem", color:C.structGrey, letterSpacing:"0.09em", textTransform:"uppercase", marginBottom:"0.4rem" }}>How Fast Water Soaks In</div>
-        <div style={{ display:"flex", alignItems:"center", gap:"0.55rem" }}>
-          <div style={{ width:"10px", height:"10px", borderRadius:"50%", background:SOIL_DATA[soilType].color, flexShrink:0 }} />
-          <span style={{ fontFamily:"'Barlow Condensed', sans-serif", fontWeight:700, fontSize:"1.05rem", color:SOIL_DATA[soilType].color }}>{SOIL_DATA[soilType].label}</span>
-          <span style={{ color:C.structGrey, fontSize:"0.73rem", marginLeft:"auto" }}>
-            {SOIL_DATA[soilType].k < 0.5 ? "Water drains slowly" : SOIL_DATA[soilType].k < 5 ? "Water drains at medium speed" : "Water drains quickly"}
-          </span>
+      {/* Permeability class */}
+      <div style={{
+        background: `${SOIL_DATA[soilType].color}08`, border: `1px solid ${SOIL_DATA[soilType].color}25`,
+        borderRadius: "12px", padding: "1rem 1.1rem", marginBottom: "1.25rem",
+        transition: "all 0.3s ease",
+      }}>
+        <div style={{
+          fontSize: "0.6rem", color: C.structGrey, letterSpacing: "0.1em",
+          textTransform: "uppercase", marginBottom: "0.5rem", fontWeight: 600,
+        }}>Permeability Class</div>
+        <div style={{ display: "flex", alignItems: "center", gap: "0.6rem" }}>
+          <div style={{
+            width: "14px", height: "14px", borderRadius: "50%",
+            background: SOIL_DATA[soilType].color, flexShrink: 0,
+            boxShadow: `0 0 0 3px ${SOIL_DATA[soilType].color}25`,
+          }} />
+          <span style={{
+            fontFamily: "'Barlow Condensed', sans-serif", fontWeight: 700,
+            fontSize: "1.15rem", color: SOIL_DATA[soilType].color,
+          }}>{SOIL_DATA[soilType].label}</span>
+          <span style={{
+            marginLeft: "auto", color: C.structGrey, fontSize: "0.75rem",
+            fontFamily: "'IBM Plex Mono', monospace",
+          }}>k = {SOIL_DATA[soilType].k} mm/hr</span>
+        </div>
+        {/* Visual permeability bar */}
+        <div style={{ marginTop: "0.6rem" }}>
+          <div style={{ width: "100%", height: "4px", borderRadius: "2px", background: C.lightBorder, overflow: "hidden" }}>
+            <div style={{
+              height: "100%", width: `${Math.min((SOIL_DATA[soilType].k / 15) * 100, 100)}%`,
+              background: `linear-gradient(90deg, ${C.overflowRed}, ${C.soilAmber}, ${C.rechargeGreen})`,
+              borderRadius: "2px", transition: "width 0.4s ease",
+            }} />
+          </div>
+          <div style={{ display: "flex", justifyContent: "space-between", marginTop: "0.2rem" }}>
+            <span style={{ fontSize: "0.55rem", color: C.overflowRed }}>Low</span>
+            <span style={{ fontSize: "0.55rem", color: C.rechargeGreen }}>High</span>
+          </div>
         </div>
       </div>
 
-      <div style={{ background:C.panelGrey, border:`1px solid ${C.lightBorder}`, borderRadius:"9px", padding:"0.85rem 1rem", marginBottom:"1.15rem" }}>
-        <div style={{ fontSize:"0.62rem", color:C.structGrey, letterSpacing:"0.09em", textTransform:"uppercase", marginBottom:"0.5rem", fontWeight:700 }}>🌍 Groundwater Recharge</div>
-        <div style={{ display:"flex", justifyContent:"space-between", fontSize:"0.78rem", marginBottom:"0.25rem" }}>
-          <span style={{ color:C.structGrey }}>Recharge Score</span>
-          <strong style={{ color: rScore >= 70 ? C.rechargeGreen : rScore >= 40 ? C.soilAmber : C.overflowRed }}>{rScore}/100 — {rScore >= 70 ? "Excellent" : rScore >= 40 ? "Good" : "Low"}</strong>
+      {/* Recharge Preview */}
+      <div style={{
+        background: C.panelGrey, border: `1px solid ${C.lightBorder}`,
+        borderRadius: "12px", padding: "1rem 1.1rem", marginBottom: "1.25rem",
+      }}>
+        <div style={{
+          fontSize: "0.6rem", color: C.structGrey, letterSpacing: "0.1em",
+          textTransform: "uppercase", marginBottom: "0.6rem", fontWeight: 700,
+          display: "flex", alignItems: "center", gap: "0.4rem",
+        }}>
+          <span style={{ fontSize: "0.8rem" }}>⚡</span> Recharge Preview
         </div>
-        <div style={{ display:"flex", justifyContent:"space-between", fontSize:"0.78rem", marginBottom:"0.35rem" }}>
-          <span style={{ color:C.structGrey }}>Recommended System</span>
-          <strong style={{ color:C.hydroBlue }}>{rRec.type}</strong>
+        <div style={{
+          display: "flex", justifyContent: "space-between", alignItems: "center",
+          fontSize: "0.8rem", marginBottom: "0.3rem",
+        }}>
+          <span style={{ color: C.structGrey }}>Recharge Score</span>
+          <strong style={{
+            color: rScore >= 70 ? C.rechargeGreen : rScore >= 40 ? C.soilAmber : C.overflowRed,
+            fontFamily: "'Barlow Condensed', sans-serif", fontSize: "1.1rem",
+          }}>{rScore}/100</strong>
         </div>
-        <div style={{ fontSize:"0.7rem", color:C.structGrey, lineHeight:1.55 }}>{rRec.reason}</div>
+        <div style={{
+          display: "flex", justifyContent: "space-between", alignItems: "center",
+          fontSize: "0.8rem", marginBottom: "0.4rem",
+        }}>
+          <span style={{ color: C.structGrey }}>Recommended</span>
+          <strong style={{ color: C.hydroBlue, fontFamily: "'Barlow Condensed', sans-serif", fontSize: "0.95rem" }}>{rRec.type}</strong>
+        </div>
+        <div style={{
+          fontSize: "0.7rem", color: C.structGrey, lineHeight: 1.6,
+          padding: "0.5rem 0", borderTop: `1px solid ${C.lightBorder}`,
+        }}>{rRec.reason}</div>
+      </div>
+
+      {/* Equations reference */}
+      <div style={{
+        background: `linear-gradient(135deg, ${C.hydroBlue}06, ${C.aquiferTeal}04)`,
+        border: `1px dashed ${C.hydroBlue}20`, borderRadius: "12px",
+        padding: "1rem 1.1rem",
+      }}>
+        <div style={{
+          fontSize: "0.6rem", color: C.aquiferTeal, letterSpacing: "0.1em",
+          textTransform: "uppercase", marginBottom: "0.5rem", fontWeight: 700,
+        }}>Key Equations</div>
+        <div style={{
+          fontSize: "0.72rem", color: C.graphite, lineHeight: 2.2,
+          fontFamily: "'IBM Plex Mono', monospace",
+        }}>
+          <div style={{ padding: "0.15rem 0", borderBottom: `1px solid ${C.lightBorder}60` }}>Q = P × A × C × (1−FF) / 1000</div>
+          <div style={{ padding: "0.15rem 0", borderBottom: `1px solid ${C.lightBorder}60` }}>S_t = min(max(S_(t-1)+Q_t−D_t, 0), Cap)</div>
+          <div style={{ padding: "0.15rem 0", borderBottom: `1px solid ${C.lightBorder}60` }}>WSE = Σmet / Σdemand × 100</div>
+          <div style={{ padding: "0.15rem 0", borderBottom: `1px solid ${C.lightBorder}60` }}>V_dry = t × n × q × 0.4</div>
+          <div style={{ padding: "0.15rem 0" }}>Q_peak = C × I × A / 36</div>
+        </div>
       </div>
     </div>
   );

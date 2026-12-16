@@ -16,27 +16,37 @@ const ResultsPanel = memo(function ResultsPanel({ isMobile, derived }) {
     mlResult, mlLoading, mlError } = derived;
 
   const tabs = [
-    { id:"overview",    label:"Your Results" },
-    { id:"charts",      label:"Monthly Details" },
-    { id:"design",      label:"System Design" },
-    { id:"recharge",    label:"Groundwater" },
+    { id:"overview",    label:"Overview" },
+    { id:"charts",      label:"Charts" },
+    { id:"design",      label:"Design" },
+    { id:"recharge",    label:"Recharge" },
     { id:"ml",          label:"ML Analysis" },
-    { id:"summary",     label:"Report" },
-    { id:"references",  label:"Sources" },
+    { id:"summary",     label:"Summary" },
+    { id:"references",  label:"References" },
   ];
 
   return (
-    <div style={{ padding: isMobile ? "1rem" : "1.5rem", background:C.mistWhite }}>
+    <div style={{ padding: isMobile ? "1rem" : "1.5rem", background: C.mistWhite }}>
       {/* Tab bar */}
-      <div style={{ display:"flex", background:C.pureWhite, borderRadius:"10px", border:`1px solid ${C.lightBorder}`, padding:"3px", marginBottom:"1.1rem", gap:"2px", overflowX:"auto", WebkitOverflowScrolling:"touch", scrollbarWidth:"none" }}>
+      <div style={{
+        display: "flex", background: C.pureWhite, borderRadius: "12px",
+        border: `1px solid ${C.lightBorder}`, padding: "4px", marginBottom: "1.25rem",
+        gap: "3px", overflowX: "auto", WebkitOverflowScrolling: "touch",
+        boxShadow: C.shadowSm,
+      }}>
         {tabs.map(t => (
           <button key={t.id} onClick={() => setActiveTab(t.id)} style={{
-            flex:"1 1 auto", minWidth: isMobile ? "72px" : "auto", padding: isMobile ? "0.4rem 0.45rem" : "0.45rem 0.6rem", border:"none", borderRadius:"7px",
-            background: activeTab === t.id ? C.hydroBlue : "none",
+            flex: "1 1 auto", minWidth: isMobile ? "70px" : "auto",
+            padding: isMobile ? "0.45rem 0.5rem" : "0.5rem 0.65rem",
+            border: "none", borderRadius: "9px",
+            background: activeTab === t.id ? C.hydroBlue : "transparent",
             color: activeTab === t.id ? "#fff" : C.structGrey,
-            fontFamily:"'IBM Plex Mono', monospace", fontSize: isMobile ? "0.62rem" : "0.7rem",
-            fontWeight: activeTab === t.id ? 700 : 400,
-            cursor:"pointer", whiteSpace:"nowrap", transition:"all 0.15s",
+            fontFamily: "'IBM Plex Mono', monospace",
+            fontSize: isMobile ? "0.63rem" : "0.72rem",
+            fontWeight: activeTab === t.id ? 700 : 500,
+            cursor: "pointer", whiteSpace: "nowrap",
+            transition: "all 0.2s ease",
+            boxShadow: activeTab === t.id ? "0 2px 6px rgba(15,76,129,0.15)" : "none",
           }}>{t.label}</button>
         ))}
       </div>
@@ -45,29 +55,45 @@ const ResultsPanel = memo(function ResultsPanel({ isMobile, derived }) {
       {activeTab === "overview" && (
         <>
           <div style={{ display:"grid", gridTemplateColumns: isMobile ? "1fr 1fr" : "repeat(4,1fr)", gap:"0.75rem", marginBottom:"0.85rem" }}>
-            <MetricCard label="Rainwater Collected"    icon="💧" value={annualRunoff.toFixed(0)} unit="m³ / year" color={C.hydroBlue}   sub={`${(annualRunoff*1000).toFixed(0)} litres from your roof`} />
-            <MetricCard label="Water You Need"    icon="🏠" value={annualDemand.toFixed(0)}  unit="m³ / year" color={C.soilAmber}   sub={`${(dailyDemand*1000).toFixed(0)} litres/day for ${Math.round(popNum)} people`} />
-            <MetricCard label="Water Savings"              icon="📊" value={`${wse}%`}                unit="of your water need covered by rain" color={wse>=60?C.rechargeGreen:wse>=35?C.soilAmber:C.overflowRed} sub={`${reliability}% of days fully covered`} />
-            <MetricCard label="Non-Drinking Water" icon="🚿" value={`${nonPotableWse}%`}    unit="toilets & washing covered" color={C.wseViolet} sub={`${(nonPotablePct*100).toFixed(0)}% of demand is non-drinking`} />
+            <MetricCard label="Annual Runoff"    icon="💧" value={annualRunoff} decimals={0} animated unit="m³ / year" color={C.hydroBlue}   sub={`${(annualRunoff*1000).toFixed(0)} L · FF=${firstFlushPct}%`}/>
+            <MetricCard label="Annual Demand"    icon="🏠" value={annualDemand}  decimals={0} animated unit="m³ / year" color={C.soilAmber}   sub={`${(dailyDemand*1000).toFixed(0)} L/day · ${lpcd} lpcd`}/>
+            <MetricCard label="WSE"              icon="📊" value={wse} decimals={1} animated suffix="%" unit="Water Saving Eff." color={wse>=60?C.rechargeGreen:wse>=35?C.soilAmber:C.overflowRed} sub={`Reliability: ${reliability}%`} />
+            <MetricCard label="Non-Potable Cover" icon="🚿" value={parseFloat(nonPotableWse)} decimals={1} animated suffix="%" unit="of non-potable demand" color={C.wseViolet} sub={`${(nonPotablePct*100).toFixed(0)}% of demand non-potable`} />
           </div>
           <div style={{ display:"grid", gridTemplateColumns: isMobile ? "1fr 1fr" : "repeat(4,1fr)", gap:"0.75rem", marginBottom:"1rem" }}>
-            <MetricCard label="Tank Size" icon="🛢️" value={`${tankSize} m³`}        unit={`${(tankSize*1000).toFixed(0)} litres capacity`} color={C.monsoonBlue} sub={`Ratio method: ${tankSizeRatio}m³ · Dry period: ${tankSizeDryPd}m³`} />
-            <MetricCard label="Roof Area"   icon="📐" value={`${totalArea.toFixed(0)} m²`} unit={`${roofBlocks.length} section(s)`} color={C.aquiferTeal} sub={`Efficiency: ${(weightedC*100).toFixed(0)}%`} />
-            <MetricCard label="Drainpipe"     icon="🔧" value={`${dp.pipeDia}mm`}        unit="recommended pipe size" color={C.structGrey} sub={`Max flow: ${(dp.peakFlow*1000).toFixed(2)} litres/sec`} />
-            <MetricCard label="Water Table"         icon="🌍" value={`${gwDepth}m`}            unit="below ground" color={rechargeColor} sub={`${gwInfo.aquifer} rock · ${gwInfo.recharge} recharge`} />
+            <MetricCard label="Recommended Tank" icon="🛢️" value={`${tankSize} m³`}        unit="capacity" color={C.monsoonBlue} sub={`Ratio: ${tankSizeRatio}m³ · Dry-pd: ${tankSizeDryPd}m³`} />
+            <MetricCard label="Catchment Area"   icon="🏗️" value={`${totalArea.toFixed(0)} m²`} unit={`${roofBlocks.length} block(s)`} color={C.aquiferTeal} sub={`Weighted C = ${weightedC.toFixed(3)}`} />
+            <MetricCard label="Downpipe Dia"     icon="🔧" value={`${dp.pipeDia}mm`}        unit="PVC downpipe" color={C.structGrey} sub={`Peak Q = ${(dp.peakFlow*1000).toFixed(2)} L/s`} />
+            <MetricCard label="GW Depth"         icon="⛏️" value={`${gwDepth}m`}            unit="below ground level" color={rechargeColor} sub={`${gwInfo.aquifer} · ${gwInfo.recharge}`} />
           </div>
-          <div style={{ background:C.pureWhite, border:`1px solid ${C.lightBorder}`, borderRadius:"10px", padding:"1.1rem 1.2rem", boxShadow:"0 1px 4px rgba(15,76,129,0.06)" }}>
+          <div style={{
+            background: C.pureWhite, border: `1px solid ${C.lightBorder}`, borderRadius: "14px",
+            padding: isMobile ? "0.85rem" : "1.25rem", boxShadow: C.shadowSm, overflow: "hidden",
+          }}>
             <SecTitle color={C.hydroBlue} icon="🛢️">Tank Sizing — Dual Method Comparison</SecTitle>
-            <div style={{ display:"grid", gridTemplateColumns: isMobile ? "1fr" : "1fr 1fr 1fr", gap:"0.75rem" }}>
+            <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "1fr 1fr 1fr", gap: isMobile ? "0.65rem" : "0.85rem" }}>
               {[
-                { label:"Ratio Method",        value:`${tankSizeRatio} m³`, sub:`Supply ratio: ${supplyRatio.toFixed(2)}`, color:C.monsoonBlue },
-                { label:"Dry-Period Method",   value:`${tankSizeDryPd} m³`, sub:`${dryMos} dry months · V=t·n·q·0.4`,     color:C.aquiferTeal },
-                { label:"✓ Recommended (Max)", value:`${tankSize} m³`,      sub:"Conservative — takes larger of both",                   color:C.rechargeGreen, h:true },
+                { label: "Ratio Method", value: `${tankSizeRatio} m³`, sub: `Supply ratio: ${supplyRatio.toFixed(2)}`, color: C.monsoonBlue },
+                { label: "Dry-Period Method", value: `${tankSizeDryPd} m³`, sub: `${dryMos} dry months · V=t·n·q·0.4`, color: C.aquiferTeal },
+                { label: "✓ Recommended (Max)", value: `${tankSize} m³`, sub: "Conservative — takes larger of both", color: C.rechargeGreen, h: true },
               ].map(({ label, value, sub, color, h }) => (
-                <div key={label} style={{ background:`${color}08`, border:`${h?2:1}px solid ${color}${h?"50":"20"}`, borderRadius:"9px", padding:"0.9rem" }}>
-                  <div style={{ fontSize:"0.63rem", color:h?color:C.structGrey, textTransform:"uppercase", letterSpacing:"0.07em", marginBottom:"0.3rem", fontWeight:h?700:400 }}>{label}</div>
-                  <div style={{ fontSize:"1.6rem", fontFamily:"'Barlow Condensed', sans-serif", fontWeight:700, color }}>{value}</div>
-                  <div style={{ fontSize:"0.65rem", color:C.structGrey, marginTop:"0.2rem" }}>{sub}</div>
+                <div key={label} style={{
+                  background: h ? `linear-gradient(135deg, ${color}10, ${color}05)` : `${color}06`,
+                  border: `${h ? 2 : 1}px solid ${color}${h ? "40" : "18"}`,
+                  borderRadius: "12px", padding: isMobile ? "0.8rem" : "1rem",
+                  transition: "all 0.2s ease",
+                  boxShadow: h ? `0 4px 12px ${color}15` : "none",
+                }}>
+                  <div style={{
+                    fontSize: isMobile ? "0.55rem" : "0.62rem", color: h ? color : C.structGrey,
+                    textTransform: "uppercase", letterSpacing: "0.08em",
+                    marginBottom: "0.35rem", fontWeight: h ? 700 : 600,
+                  }}>{label}</div>
+                  <div style={{
+                    fontSize: isMobile ? "1.3rem" : "1.7rem", fontFamily: "'Barlow Condensed', sans-serif",
+                    fontWeight: 700, color, lineHeight: 1,
+                  }}>{value}</div>
+                  <div style={{ fontSize: isMobile ? "0.58rem" : "0.65rem", color: C.structGrey, marginTop: "0.3rem" }}>{sub}</div>
                 </div>
               ))}
             </div>
@@ -78,7 +104,7 @@ const ResultsPanel = memo(function ResultsPanel({ isMobile, derived }) {
       {/* Charts */}
       {activeTab === "charts" && (
         <Suspense fallback={
-          <div style={{ background:C.pureWhite, border:`1px solid ${C.lightBorder}`, borderRadius:"10px", padding:"2rem", textAlign:"center", color:C.structGrey, fontSize:"0.75rem" }}>
+          <div style={{ background:C.pureWhite, border:`1px solid ${C.lightBorder}`, borderRadius:"14px", padding:"2rem", textAlign:"center", color:C.structGrey, fontSize:"0.75rem", boxShadow:C.shadowSm }}>
             Loading charts…
           </div>
         }>
@@ -90,7 +116,7 @@ const ResultsPanel = memo(function ResultsPanel({ isMobile, derived }) {
       {activeTab === "design" && (
         <>
           <SecTitle color={C.hydroBlue} icon="📐">Site-Specific Design Parameters · IS:15797:2008</SecTitle>
-          <div style={{ display:"grid", gridTemplateColumns: isMobile ? "1fr" : "1fr 1fr 1fr", gap:"0.85rem", marginBottom:"0.85rem" }}>
+          <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "1fr 1fr 1fr", gap: isMobile ? "0.75rem" : "1rem", marginBottom: isMobile ? "0.75rem" : "1rem" }}>
             {[
               { title:"RCC Underground Tank", sub:"Storage Tank", bg:C.hydroBlue, rows:[
                 ["Capacity", `${tankSize} m³ (${(tankSize*1000).toFixed(0)} L)`],
@@ -114,21 +140,41 @@ const ResultsPanel = memo(function ResultsPanel({ isMobile, derived }) {
                 ["Gutter Slope", "1:200 min", "IS:1742 recommendation"],
               ]},
             ].map(({ title, sub, bg, rows }) => (
-              <div key={title} style={{ border:`1px solid ${C.lightBorder}`, borderRadius:"10px", overflow:"hidden", boxShadow:"0 1px 4px rgba(15,76,129,0.06)" }}>
-                <div style={{ background:bg, padding:"0.65rem 0.9rem" }}>
-                  <div style={{ fontSize:"0.6rem", color:"rgba(255,255,255,0.65)", letterSpacing:"0.1em", textTransform:"uppercase" }}>{sub}</div>
-                  <div style={{ fontFamily:"'Barlow Condensed', sans-serif", fontWeight:700, fontSize:"1.05rem", color:"#fff" }}>{title}</div>
+              <div key={title} style={{
+                border: `1px solid ${C.lightBorder}`, borderRadius: "14px",
+                overflow: "hidden", boxShadow: C.shadowSm,
+                transition: "all 0.2s ease",
+              }}>
+                <div style={{ background: bg, padding: "0.75rem 1rem" }}>
+                  <div style={{
+                    fontSize: "0.58rem", color: "rgba(255,255,255,0.6)",
+                    letterSpacing: "0.1em", textTransform: "uppercase", fontWeight: 600,
+                  }}>{sub}</div>
+                  <div style={{
+                    fontFamily: "'Barlow Condensed', sans-serif", fontWeight: 700,
+                    fontSize: "1.1rem", color: "#fff", marginTop: "0.1rem",
+                  }}>{title}</div>
                 </div>
-                <div style={{ background:C.panelGrey }}>
+                <div style={{ background: C.panelGrey }}>
                   {rows.map(([l, v, n]) => <DesignRow key={l} label={l} value={v} note={n} />)}
                 </div>
               </div>
             ))}
           </div>
-          <div style={{ background:`${C.hydroBlue}07`, border:`1px dashed ${C.hydroBlue}28`, borderRadius:"9px", padding:"0.9rem 1.1rem" }}>
+          <div style={{
+            background: `linear-gradient(135deg, ${C.hydroBlue}06, ${C.aquiferTeal}04)`,
+            border: `1px dashed ${C.hydroBlue}20`, borderRadius: "14px",
+            padding: "1rem 1.25rem",
+          }}>
             <SecTitle color={C.aquiferTeal}>Engine Equations</SecTitle>
-            <div style={{ display:"grid", gridTemplateColumns: isMobile?"1fr":"1fr 1fr", gap:"0.4rem 2rem", fontSize:"0.73rem", color:C.graphite, lineHeight:2, fontFamily:"'IBM Plex Mono', monospace" }}>
-              {["Q = P × A × C × (1−FF) / 1000","S_t = min(max(S_(t-1)+Q_t−D_t,0),Cap)","WSE = Σmet / Σdemand × 100","V_dry = t × n × q × 0.4","Q_peak = C × I × A / 36","Manning: V = (1/n) × R^(2/3) × S^(1/2)"].map(eq => <div key={eq}>{eq}</div>)}
+            <div style={{
+              display: "grid", gridTemplateColumns: isMobile ? "1fr" : "1fr 1fr",
+              gap: "0.5rem 2rem", fontSize: "0.75rem", color: C.graphite,
+              lineHeight: 2.2, fontFamily: "'IBM Plex Mono', monospace",
+            }}>
+              {["Q = P × A × C × (1−FF) / 1000", "S_t = min(max(S_(t-1)+Q_t−D_t,0),Cap)", "WSE = Σmet / Σdemand × 100", "V_dry = t × n × q × 0.4", "Q_peak = C × I × A / 36", "Manning: V = (1/n) × R^(2/3) × S^(1/2)"].map(eq => (
+                <div key={eq} style={{ padding: "0.2rem 0", borderBottom: `1px solid ${C.lightBorder}40` }}>{eq}</div>
+              ))}
             </div>
           </div>
         </>
@@ -137,28 +183,50 @@ const ResultsPanel = memo(function ResultsPanel({ isMobile, derived }) {
       {/* Recharge */}
       {activeTab === "recharge" && (
         <>
-          <div style={{ background:C.pureWhite, border:`1px solid ${C.lightBorder}`, borderRadius:"10px", padding:"1.2rem", marginBottom:"0.85rem", boxShadow:"0 1px 4px rgba(15,76,129,0.06)" }}>
+          <div style={{
+            background: C.pureWhite, border: `1px solid ${C.lightBorder}`,
+            borderRadius: "14px", padding: isMobile ? "0.85rem" : "1.5rem", marginBottom: isMobile ? "0.75rem" : "1rem", boxShadow: C.shadowSm,
+          }}>
             <SecTitle>Recharge System Recommendation · CGWB</SecTitle>
-            <div style={{ display:"flex", alignItems:"flex-start", gap:"1.5rem", flexWrap:"wrap" }}>
+            <div style={{ display: "flex", alignItems: "flex-start", gap: isMobile ? "1rem" : "1.8rem", flexWrap: "wrap" }}>
               <ScoreMeter score={rScore} />
-              <div style={{ flex:1, minWidth:"200px", borderLeft:`2px solid ${C.lightBorder}`, paddingLeft:"1.3rem" }}>
-                <div style={{ fontSize:"0.62rem", color:C.structGrey, letterSpacing:"0.09em", textTransform:"uppercase", marginBottom:"0.25rem" }}>Recommended Structure</div>
-                <div style={{ fontFamily:"'Barlow Condensed', sans-serif", fontWeight:700, fontSize:"1.35rem", color:C.hydroBlue, marginBottom:"0.3rem" }}>{rRec.type}</div>
-                <div style={{ fontSize:"0.73rem", color:C.structGrey, lineHeight:1.6, marginBottom:"0.3rem" }}>{rRec.reason}</div>
-                <div style={{ fontSize:"0.68rem", color:"#94a3b8", fontFamily:"'IBM Plex Mono', monospace", marginBottom:"0.5rem" }}>{rRec.dim}</div>
-                <div style={{ display:"inline-flex", alignItems:"center", gap:"0.4rem", padding:"0.25rem 0.65rem", borderRadius:"100px", background:`${priorityColor}12`, border:`1px solid ${priorityColor}28` }}>
-                  <div style={{ width:"6px", height:"6px", borderRadius:"50%", background:priorityColor }} />
-                  <span style={{ fontSize:"0.62rem", color:priorityColor, fontWeight:700, letterSpacing:"0.07em" }}>{rRec.priority} PRIORITY</span>
+              <div style={{ flex: 1, minWidth: "220px", borderLeft: `2px solid ${C.lightBorder}`, paddingLeft: "1.5rem" }}>
+                <div style={{
+                  fontSize: "0.62rem", color: C.structGrey, letterSpacing: "0.1em",
+                  textTransform: "uppercase", marginBottom: "0.3rem", fontWeight: 600,
+                }}>Recommended Structure</div>
+                <div style={{
+                  fontFamily: "'Barlow Condensed', sans-serif", fontWeight: 700,
+                  fontSize: "1.5rem", color: C.hydroBlue, marginBottom: "0.4rem",
+                }}>{rRec.type}</div>
+                <div style={{ fontSize: "0.75rem", color: C.structGrey, lineHeight: 1.6, marginBottom: "0.4rem" }}>{rRec.reason}</div>
+                <div style={{
+                  fontSize: "0.7rem", color: "#94a3b8", fontFamily: "'IBM Plex Mono', monospace",
+                  marginBottom: "0.6rem",
+                }}>{rRec.dim}</div>
+                <div style={{
+                  display: "inline-flex", alignItems: "center", gap: "0.4rem",
+                  padding: "0.3rem 0.75rem", borderRadius: "100px",
+                  background: `${priorityColor}10`, border: `1px solid ${priorityColor}25`,
+                }}>
+                  <div style={{ width: "7px", height: "7px", borderRadius: "50%", background: priorityColor }} />
+                  <span style={{ fontSize: "0.63rem", color: priorityColor, fontWeight: 700, letterSpacing: "0.08em" }}>{rRec.priority} PRIORITY</span>
                 </div>
               </div>
             </div>
           </div>
-          <div style={{ background:C.pureWhite, border:`1px solid ${C.lightBorder}`, borderRadius:"10px", padding:"1.1rem 1.2rem", boxShadow:"0 1px 4px rgba(15,76,129,0.06)" }}>
+          <div style={{
+            background: C.pureWhite, border: `1px solid ${C.lightBorder}`,
+            borderRadius: "14px", padding: "1.25rem", boxShadow: C.shadowSm,
+          }}>
             <SecTitle>CGWB Recharge Decision Matrix</SecTitle>
-            {[["GW Depth < 5m","Recharge Shaft",C.monsoonBlue],["Clay / k < 0.1","Storage Only",C.overflowRed],["Slope > 10%","Recharge Trench",C.soilAmber],["Score ≥ 70","Pit + Storage",C.rechargeGreen],["Score 40–70","Recharge Pit",C.aquiferTeal],["Score < 40","Storage Tank Only",C.structGrey]].map(([cond, res, col]) => (
-              <div key={cond} style={{ display:"flex", justifyContent:"space-between", alignItems:"center", padding:"0.55rem 0", borderBottom:`1px solid ${C.lightBorder}` }}>
-                <span style={{ fontSize:"0.73rem", color:C.structGrey }}>{cond}</span>
-                <span style={{ fontSize:"0.73rem", color:col, fontWeight:700 }}>→ {res}</span>
+            {[["GW Depth < 5m", "Recharge Shaft", C.monsoonBlue], ["Clay / k < 0.1", "Storage Only", C.overflowRed], ["Slope > 10%", "Recharge Trench", C.soilAmber], ["Score ≥ 70", "Pit + Storage", C.rechargeGreen], ["Score 40–70", "Recharge Pit", C.aquiferTeal], ["Score < 40", "Storage Tank Only", C.structGrey]].map(([cond, res, col]) => (
+              <div key={cond} style={{
+                display: "flex", justifyContent: "space-between", alignItems: "center",
+                padding: "0.6rem 0", borderBottom: `1px solid ${C.lightBorder}`,
+              }}>
+                <span style={{ fontSize: "0.75rem", color: C.structGrey }}>{cond}</span>
+                <span style={{ fontSize: "0.75rem", color: col, fontWeight: 700 }}>→ {res}</span>
               </div>
             ))}
           </div>
@@ -172,33 +240,107 @@ const ResultsPanel = memo(function ResultsPanel({ isMobile, derived }) {
 
       {/* Summary */}
       {activeTab === "summary" && (
-        <div style={{ background:C.pureWhite, border:`1px solid ${C.lightBorder}`, borderRadius:"10px", overflow:"hidden", boxShadow:"0 1px 4px rgba(15,76,129,0.06)" }}>
-          <div style={{ padding:"0.85rem 1.1rem", borderBottom:`1px solid ${C.lightBorder}`, background:C.panelGrey }}>
-            <SecTitle color={C.hydroBlue}>Your Complete Assessment</SecTitle>
+        <div style={{
+          background: C.pureWhite, border: `1px solid ${C.lightBorder}`,
+          borderRadius: "14px", overflow: "hidden", boxShadow: C.shadowSm,
+        }}>
+          <div style={{
+            padding: "1rem 1.25rem", borderBottom: `1px solid ${C.lightBorder}`,
+            background: `linear-gradient(135deg, ${C.hydroBlue}08, ${C.aquiferTeal}05)`,
+          }}>
+            <SecTitle color={C.hydroBlue}>Complete Assessment Summary</SecTitle>
           </div>
           {[
-            ["Location",district],["Average Rainfall",`${rainNum} mm/year`],["Land Slope",`${slopeNum}%`],
-            ["Total Roof Area",`${totalArea.toFixed(0)} m²`],["Roof Sections",roofBlocks.length],
-            ["Roof Efficiency",`${(weightedC*100).toFixed(0)}%`],["First Rain Washoff",`${firstFlushPct}%`],
-            ["Rainwater Collected",`${annualRunoff.toFixed(1)} m³/year`],["Building Type",buildingType],
-            ["Number of People",popNum],["Water Per Person",`${lpcd} litres/day`],
-            ["Daily Water Need",`${(dailyDemand*1000).toFixed(0)} litres/day`],
-            ["Annual Water Need",`${annualDemand.toFixed(1)} m³/year`],["Rain Coverage",supplyRatio >= 1 ? "100% (fully covered)" : `${(supplyRatio*100).toFixed(0)}%`],
-            ["Tank Size (Ratio)",`${tankSizeRatio} m³`],["Tank Size (Dry Period)",`${tankSizeDryPd} m³`],
-            ["Recommended Tank",`${tankSize} m³ (${(tankSize*1000).toFixed(0)} litres)`],["Tank Dimensions",`${dp.tankL}×${dp.tankB}×${dp.tankD}m`],
-            ["First Rain Collection",`${dp.firstFlushVol} litres`],["Filter Size",`${dp.filterArea}m² area · ${dp.filterDia}m diameter`],
-            ["Drainpipe",`${dp.pipeDia}mm PVC`],["Max Water Flow",`${(dp.peakFlow*1000).toFixed(2)} litres/sec`],
-            ["Water Savings",`${wse}%`],["Days Fully Covered",`${reliability}%`],["Non-Drinking Coverage",`${nonPotableWse}%`],
-            ["Soil Type",soilType],["Water Table",`${gwDepth}m below ground`],
-            ["Recharge Score",`${rScore}/100`],["Recharge System",rRec.type],["Dry Months",`${dryMos} months`],
-          ].map(([k,v], i) => (
-            <div key={k} style={{ display:"flex", justifyContent:"space-between", alignItems:"center", padding:"0.5rem 1.1rem", borderBottom:`1px solid ${C.lightBorder}`, background: i%2===0 ? C.pureWhite : C.panelGrey, gap:"1rem" }}>
-              <span style={{ fontSize:"0.73rem", color:C.structGrey, flexShrink:0 }}>{k}</span>
-              <span style={{ fontSize:"0.73rem", color:C.graphite, fontWeight:600, textAlign:"right" }}>{v}</span>
+            ["District", district], ["Annual Rainfall", `${rainNum} mm`], ["Ground Slope", `${slopeNum}%`],
+            ["Total Roof Area", `${totalArea.toFixed(0)} m²`], ["Roof Blocks", roofBlocks.length],
+            ["Weighted Coeff C", weightedC.toFixed(3)], ["First-Flush Loss", `${firstFlushPct}%`],
+            ["Annual Runoff", `${annualRunoff.toFixed(1)} m³/yr`], ["Building Type", buildingType],
+            ["Population", popNum], ["LPCD", `${lpcd} L/day/person`],
+            ["Daily Demand", `${(dailyDemand * 1000).toFixed(0)} L/day`],
+            ["Annual Demand", `${annualDemand.toFixed(1)} m³/yr`], ["Supply Ratio", supplyRatio.toFixed(3)],
+            ["Tank (Ratio)", `${tankSizeRatio} m³`], ["Tank (Dry-Period)", `${tankSizeDryPd} m³`],
+            ["Recommended Tank", `${tankSize} m³`], ["Tank Dims", `${dp.tankL}×${dp.tankB}×${dp.tankD}m`],
+            ["First-Flush Vol", `${dp.firstFlushVol} L`], ["Filter Bed", `${dp.filterArea}m² · ∅${dp.filterDia}m`],
+            ["Downpipe", `${dp.pipeDia}mm PVC`], ["Peak Flow", `${(dp.peakFlow * 1000).toFixed(2)} L/s`],
+            ["WSE", `${wse}%`], ["Reliability", `${reliability}%`], ["Non-Potable Cover", `${nonPotableWse}%`],
+            ["Soil Type", soilType], ["GW Depth", `${gwDepth}m BGL`],
+            ["Recharge Score", `${rScore}/100`], ["Recharge System", rRec.type], ["Dry Months", `${dryMos} months`],
+          ].map(([k, v], i) => (
+            <div key={k} style={{
+              display: "flex", justifyContent: "space-between", alignItems: "center",
+              padding: isMobile ? "0.5rem 0.85rem" : "0.55rem 1.25rem", borderBottom: `1px solid ${C.lightBorder}`,
+              background: i % 2 === 0 ? C.pureWhite : C.panelGrey, gap: "0.75rem",
+            }}>
+              <span style={{ fontSize: isMobile ? "0.68rem" : "0.75rem", color: C.structGrey, flexShrink: 0 }}>{k}</span>
+              <span style={{
+                fontSize: isMobile ? "0.68rem" : "0.75rem", color: C.graphite, fontWeight: 600,
+                textAlign: "right", fontFamily: "'IBM Plex Mono', monospace",
+              }}>{v}</span>
             </div>
           ))}
-          <div style={{ padding:"0.85rem 1.1rem", background:`${C.hydroBlue}07`, fontSize:"0.68rem", color:C.structGrey, lineHeight:1.7 }}>
-            <strong style={{ color:C.hydroBlue }}>Based on Indian Standards: </strong>IS:15797 · IS:1172 · IS:3370 · CGWB &nbsp;·&nbsp; <span style={{ color:C.aquiferTeal, cursor:"pointer" }} onClick={() => setActiveTab("references")}>View sources →</span>
+          {/* Copy / Export buttons */}
+          <div style={{
+            display: "flex", gap: isMobile ? "0.4rem" : "0.6rem", padding: isMobile ? "0.75rem 0.85rem" : "0.85rem 1.25rem",
+            borderBottom: `1px solid ${C.lightBorder}`,
+          }}>
+            <button
+              onClick={() => {
+                const rows = [
+                  ["District", district], ["Annual Rainfall", `${rainNum} mm`], ["Ground Slope", `${slopeNum}%`],
+                  ["Total Roof Area", `${totalArea.toFixed(0)} m²`], ["Roof Blocks", roofBlocks.length],
+                  ["Weighted Coeff C", weightedC.toFixed(3)], ["First-Flush Loss", `${firstFlushPct}%`],
+                  ["Annual Runoff", `${annualRunoff.toFixed(1)} m³/yr`], ["Building Type", buildingType],
+                  ["Population", popNum], ["LPCD", `${lpcd} L/day/person`],
+                  ["Daily Demand", `${(dailyDemand * 1000).toFixed(0)} L/day`],
+                  ["Annual Demand", `${annualDemand.toFixed(1)} m³/yr`], ["Supply Ratio", supplyRatio.toFixed(3)],
+                  ["Tank (Ratio)", `${tankSizeRatio} m³`], ["Tank (Dry-Period)", `${tankSizeDryPd} m³`],
+                  ["Recommended Tank", `${tankSize} m³`], ["Tank Dims", `${dp.tankL}×${dp.tankB}×${dp.tankD}m`],
+                  ["First-Flush Vol", `${dp.firstFlushVol} L`], ["Filter Bed", `${dp.filterArea}m² · ∅${dp.filterDia}m`],
+                  ["Downpipe", `${dp.pipeDia}mm PVC`], ["Peak Flow", `${(dp.peakFlow * 1000).toFixed(2)} L/s`],
+                  ["WSE", `${wse}%`], ["Reliability", `${reliability}%`], ["Non-Potable Cover", `${nonPotableWse}%`],
+                  ["Soil Type", soilType], ["GW Depth", `${gwDepth}m BGL`],
+                  ["Recharge Score", `${rScore}/100`], ["Recharge System", rRec.type],
+                ];
+                const text = `JalSetu — Rooftop RWH Assessment\n${"─".repeat(40)}\n${rows.map(([k, v]) => `${k.padEnd(22)} ${v}`).join("\n")}`;
+                navigator.clipboard.writeText(text).then(() => alert("Summary copied to clipboard!"));
+              }}
+              style={{
+                flex: 1, padding: "0.55rem", background: C.hydroBluePale, border: `1px solid ${C.hydroBlue}30`,
+                borderRadius: "8px", color: C.hydroBlue, fontSize: "0.72rem", fontWeight: 700,
+                cursor: "pointer", fontFamily: "'IBM Plex Mono', monospace",
+                display: "flex", alignItems: "center", justifyContent: "center", gap: "0.4rem",
+              }}
+            >📋 Copy Summary</button>
+            <button
+              onClick={() => {
+                const data = {
+                  app: "JalSetu v6", generatedAt: new Date().toISOString(),
+                  site: { district, rainfall: rainNum, slope: slopeNum, firstFlushPct, dryMonths: dryMos, gwDepth, soilType },
+                  catchment: { totalArea, weightedC, roofBlocks, annualRunoff },
+                  demand: { buildingType, population: popNum, lpcd, dailyDemand, annualDemand, supplyRatio },
+                  tank: { tankSize, tankSizeRatio, tankSizeDryPd, dims: { L: dp.tankL, B: dp.tankB, D: dp.tankD } },
+                  performance: { wse, reliability, nonPotableWse },
+                  recharge: { score: rScore, system: rRec.type, priority: rRec.priority },
+                };
+                const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement("a"); a.href = url; a.download = `jalsetu-report-${district.toLowerCase()}.json`;
+                a.click(); URL.revokeObjectURL(url);
+              }}
+              style={{
+                flex: 1, padding: "0.55rem", background: C.rechargeGreenPale, border: `1px solid ${C.rechargeGreen}30`,
+                borderRadius: "8px", color: C.rechargeGreen, fontSize: "0.72rem", fontWeight: 700,
+                cursor: "pointer", fontFamily: "'IBM Plex Mono', monospace",
+                display: "flex", alignItems: "center", justifyContent: "center", gap: "0.4rem",
+              }}
+            >📥 Export JSON</button>
+          </div>
+          <div style={{
+            padding: "0.9rem 1.25rem", background: `linear-gradient(135deg, ${C.hydroBlue}06, ${C.aquiferTeal}04)`,
+            fontSize: "0.7rem", color: C.structGrey, lineHeight: 1.8,
+          }}>
+            <strong style={{ color: C.hydroBlue }}>Standards: </strong>IS:15797:2008 · IS:1172 · IS:3370 · CGWB Guidelines &nbsp;·&nbsp;
+            <span style={{ color: C.aquiferTeal, cursor: "pointer", fontWeight: 600 }} onClick={() => setActiveTab("references")}>View full references →</span>
           </div>
         </div>
       )}

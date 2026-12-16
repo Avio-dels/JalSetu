@@ -19,37 +19,119 @@ import ResultsPanel from "./components/ResultsPanel";
 // Heavy / rarely-needed modules are loaded on demand to keep the initial bundle small.
 const HelpModal = lazy(() => import("./components/HelpModal"));
 
+// ─── STICKY LIVE SUMMARY CARD ─────────────────────────────────────────────────
+function StickyLiveCard({ show, onToggle, annualRunoff, wse, tankSize, supplyRatio, isMobile, isTablet }) {
+  if (isMobile || isTablet) return null;
+  return (
+    <div style={{
+      position: "fixed", bottom: "1.5rem", right: "1.5rem", zIndex: 50,
+      transition: "all 0.3s cubic-bezier(0.4, 0, 0.2, 1)",
+      transform: show ? "translateY(0)" : "translateY(calc(100% - 44px))",
+    }}>
+      <div style={{
+        background: C.pureWhite, border: `1px solid ${C.lightBorder}`,
+        borderRadius: "14px", boxShadow: C.shadowLg, overflow: "hidden",
+        width: "280px",
+      }}>
+        <button onClick={onToggle} style={{
+          width: "100%", padding: "0.6rem 0.9rem",
+          background: `linear-gradient(135deg, ${C.deepBlue}, ${C.hydroBlue})`,
+          border: "none", cursor: "pointer", display: "flex", alignItems: "center",
+          justifyContent: "space-between", color: "#fff",
+        }}>
+          <span style={{ fontSize: "0.65rem", fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase" }}>
+            ⚡ Live Summary
+          </span>
+          <span style={{ fontSize: "0.7rem", opacity: 0.7 }}>{show ? "▼" : "▲"}</span>
+        </button>
+        {show && (
+          <div style={{ padding: "0.75rem 0.9rem" }}>
+            {[
+              ["Runoff", `${annualRunoff.toFixed(0)} m³/yr`, C.hydroBlue],
+              ["WSE", `${wse}%`, wse >= 60 ? C.rechargeGreen : wse >= 35 ? C.soilAmber : C.overflowRed],
+              ["Tank", `${tankSize} m³`, C.monsoonBlue],
+              ["Ratio", supplyRatio.toFixed(2), supplyRatio >= 1 ? C.rechargeGreen : C.overflowRed],
+            ].map(([label, val, col]) => (
+              <div key={label} style={{
+                display: "flex", justifyContent: "space-between", alignItems: "center",
+                padding: "0.25rem 0", fontSize: "0.73rem",
+              }}>
+                <span style={{ color: C.structGrey }}>{label}</span>
+                <strong style={{ color: col, fontFamily: "'Barlow Condensed', sans-serif", fontSize: "0.9rem" }}>{val}</strong>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ─── LOCAL STORAGE HELPERS ────────────────────────────────────────────────────
+const STORAGE_KEY = "jalsetu_v6_state";
+
+function loadSavedState() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return null;
+    const saved = JSON.parse(raw);
+    if (saved && typeof saved === "object" && saved.district) return saved;
+  } catch {}
+  return null;
+}
+
+function saveState(state) {
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch {}
+}
+
 // ─── MAIN APP ─────────────────────────────────────────────────────────────────
 export default function JalSetuV6() {
+  const saved = useRef(loadSavedState()).current;
+
   const [step,          setStep]         = useState(1);
-  const [district,      setDistrict]     = useState("Amravati");
-  const [customGW,      setCustomGW]     = useState(12);
-  const [rainfall,      setRainfall]     = useState(870);
-  const [slope,         setSlope]        = useState(2);
-  const [firstFlushPct, setFirstFlushPct]= useState(10);
-  const [dryMonths,     setDryMonths]    = useState(8);
-  const [buildingType,  setBuildingType] = useState("Residential");
-  const [population,    setPopulation]   = useState(6);
-  const [customLPCD,    setCustomLPCD]   = useState("");
-  const [soilType,      setSoilType]     = useState("Black Cotton Soil");
-  const [roofBlocks,    setRoofBlocks]   = useState([
+  const [district,      setDistrict]     = useState(saved?.district ?? "Amravati");
+  const [customGW,      setCustomGW]     = useState(saved?.customGW ?? 12);
+  const [rainfall,      setRainfall]     = useState(saved?.rainfall ?? 870);
+  const [slope,         setSlope]        = useState(saved?.slope ?? 2);
+  const [firstFlushPct, setFirstFlushPct]= useState(saved?.firstFlushPct ?? 10);
+  const [dryMonths,     setDryMonths]    = useState(saved?.dryMonths ?? 8);
+  const [buildingType,  setBuildingType] = useState(saved?.buildingType ?? "Residential");
+  const [population,    setPopulation]   = useState(saved?.population ?? 6);
+  const [customLPCD,    setCustomLPCD]   = useState(saved?.customLPCD ?? "");
+  const [soilType,      setSoilType]     = useState(saved?.soilType ?? "Black Cotton Soil");
+  const [roofBlocks,    setRoofBlocks]   = useState(saved?.roofBlocks ?? [
     { id: 1, length: 15, width: 12, roofType: "RCC / Concrete (Flat)" }
   ]);
-  const [isMobile,      setIsMobile]     = useState(false);
+  const [screenSize, setScreenSize] = useState("desktop");
   const [showResults,   setShowResults]  = useState(false);
+  const [showSticky,    setShowSticky]   = useState(false);
   const [showHelp,      setShowHelp]     = useState(false);
   const [mlResult,      setMlResult]     = useState(null);
   const [mlLoading,     setMlLoading]    = useState(false);
   const [mlError,       setMlError]      = useState(null);
+  const nextId = useRef(saved ? (Math.max(...(saved?.roofBlocks ?? []).map(b => b.id), 0) + 1) : 2);
   const mlTimer = useRef(null);
-  const nextId = useRef(2);
+  const isMobile = screenSize === "mobile";
+  const isTablet = screenSize === "tablet";
 
   useEffect(() => {
-    const check = () => setIsMobile(window.innerWidth < 820);
+    const check = () => {
+      const w = window.innerWidth;
+      if (w < 640) setScreenSize("mobile");
+      else if (w < 1100) setScreenSize("tablet");
+      else setScreenSize("desktop");
+    };
     check();
     window.addEventListener("resize", check);
     return () => window.removeEventListener("resize", check);
   }, []);
+
+  // Auto-save to localStorage on every state change
+  useEffect(() => {
+    saveState({ district, customGW, rainfall, slope, firstFlushPct, dryMonths,
+      buildingType, population, customLPCD, soilType, roofBlocks });
+  }, [district, customGW, rainfall, slope, firstFlushPct, dryMonths,
+      buildingType, population, customLPCD, soilType, roofBlocks]);
 
   const addBlock = useCallback(() => {
     if (roofBlocks.length >= 6) return;
@@ -188,7 +270,19 @@ export default function JalSetuV6() {
   }, [step, rainNum, totalArea, weightedC, firstFlushPct, soilType, gwDepth,
       slopeNum, popNum, lpcd, dryMos, buildingType, primaryRoofMaterial, annualRunoff]);
 
-  const steps = ["Location", "Your Roof", "Water Needs", "Soil & Ground"];
+  const steps = ["Site & Rain", "Roof Blocks", "Demand", "Subsurface"];
+
+  // Step completion: each step is "complete" if it has valid required data
+  const completedSteps = [
+    // Step 1: district, rainfall, slope set
+    (district !== "" && rainNum > 0 && slopeNum >= 0),
+    // Step 2: at least one block with area > 0
+    (totalArea > 0),
+    // Step 3: population > 0
+    (popNum > 0),
+    // Step 4: soilType selected
+    (soilType !== ""),
+  ].map((ok, i) => ok ? i + 1 : -1).filter(n => n > 0);
 
   // ── PDF Export (wires ML prediction into the report) ────────────────────────
   const handleExportPDF = useCallback(async () => {
@@ -227,7 +321,7 @@ export default function JalSetuV6() {
       wse, reliability, nonPotableWse, rScore, rRec, monthlyRunoff, mlResult]);
 
   const stepContent = (
-    <div style={{ padding: "1.25rem 1.4rem", flex: 1, overflowY: "auto" }}>
+    <div style={{ padding: isMobile ? "1rem" : "1.5rem", flex: 1, overflowY: "auto", WebkitOverflowScrolling: "touch" }}>
       {step === 1 && <Step1Panel district={district} setDistrict={setDistrict} rainfall={rainfall} setRainfall={setRainfall} slope={slope} setSlope={setSlope} firstFlushPct={firstFlushPct} setFirstFlushPct={setFirstFlushPct} dryMonths={dryMonths} setDryMonths={setDryMonths} customGW={customGW} setCustomGW={setCustomGW} gwInfo={gwInfo} rechargeColor={rechargeColor} annualRunoff={annualRunoff} onLocationConfirm={onLocationConfirm} isMobile={isMobile} />}
       {step === 2 && <Step2Panel roofBlocks={roofBlocks} addBlock={addBlock} onUpdate={onUpdate} onRemove={onRemove} totalArea={totalArea} weightedC={weightedC} annualRunoff={annualRunoff} />}
       {step === 3 && <Step3Panel buildingType={buildingType} setBuildingType={setBuildingType} population={population} setPopulation={setPopulation} customLPCD={customLPCD} setCustomLPCD={setCustomLPCD} lpcd={lpcd} nonPotablePct={nonPotablePct} dailyDemand={dailyDemand} annualDemand={annualDemand} supplyRatio={supplyRatio} />}
@@ -236,7 +330,7 @@ export default function JalSetuV6() {
   );
 
   return (
-    <div style={{ minHeight:"100vh", background:C.mistWhite, fontFamily:"'IBM Plex Mono', monospace", color:C.graphite }}>
+    <div style={{ minHeight: "100vh", background: C.mistWhite, fontFamily: "'IBM Plex Mono', monospace", color: C.graphite }}>
       <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=IBM+Plex+Mono:wght@300;400;500;600&display=swap" rel="stylesheet" />
       {showHelp && (
         <Suspense fallback={null}>
@@ -245,20 +339,66 @@ export default function JalSetuV6() {
       )}
       <style>{`
         *, *::before, *::after { box-sizing: border-box; }
+        html { -webkit-text-size-adjust: 100%; }
         input, select, button { font-family: 'IBM Plex Mono', monospace; }
-        ::-webkit-scrollbar { width: 4px; height: 4px; }
-        ::-webkit-scrollbar-thumb { background: ${C.concreteGrey}; border-radius: 2px; }
+        ::-webkit-scrollbar { width: 5px; height: 5px; }
+        ::-webkit-scrollbar-thumb { background: ${C.concreteGrey}; border-radius: 3px; }
         ::-webkit-scrollbar-track { background: transparent; }
-        @media (max-width: 380px) {
-          input, select { font-size: 0.88rem !important; }
+        button:focus-visible {
+          outline: 2px solid ${C.hydroBlue};
+          outline-offset: 2px;
+        }
+        @keyframes fadeIn {
+          from { opacity: 0; transform: translateY(-4px); }
+          to { opacity: 1; transform: translateY(0); }
+        }
+
+        /* ── Mobile (<640px) ── */
+        @media (max-width: 639px) {
+          input, select { font-size: 16px !important; padding: 0.85rem 1rem !important; min-height: 48px; }
+          .btn-nav, .btn-action { min-height: 44px !important; }
+          .hide-mobile { display: none !important; }
+        }
+
+        /* ── Tablet (640–1099px) ── */
+        @media (min-width: 640px) and (max-width: 1099px) {
+          .hide-tablet { display: none !important; }
+        }
+
+        /* ── Desktop (≥1100px) ── */
+        @media (min-width: 1100px) {
+          .hide-desktop { display: none !important; }
+        }
+
+        /* ── Print ── */
+        @media print {
+          body { background: #fff !important; }
+          * { box-shadow: none !important; }
+          button, nav, [data-no-print], .no-print { display: none !important; }
+          .results-panel { padding: 0 !important; background: #fff !important; }
+          .results-panel > div { break-inside: avoid; }
+          table { page-break-inside: avoid; }
+          .metric-card { break-inside: avoid; }
+          a { text-decoration: none; color: inherit; }
         }
       `}</style>
 
       {/* Header */}
-      <div style={{ background:C.deepBlue, padding: isMobile ? "0 1rem" : "0 1.5rem", display:"flex", alignItems:"center", justifyContent:"space-between", height:"56px", flexShrink:0, borderBottom:`2px solid ${C.hydroBlue}` }}>
-        <div style={{ display:"flex", alignItems:"center", gap:"0.8rem" }}>
-          <div style={{ width:"34px", height:"34px", borderRadius:"8px", background:"rgba(66,165,245,0.2)", border:"1px solid rgba(66,165,245,0.35)", display:"flex", alignItems:"center", justifyContent:"center", flexShrink:0, overflow:"hidden" }}>
-            <svg width="24" height="24" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">
+      <div className="no-print" style={{
+        background: `linear-gradient(135deg, ${C.deepBlue}, ${C.hydroBlue})`,
+        padding: isMobile ? "0 1rem" : "0 1.5rem", display: "flex", alignItems: "center",
+        justifyContent: "space-between", height: "60px", flexShrink: 0,
+        borderBottom: `2px solid ${C.aquiferTeal}40`,
+        boxShadow: "0 2px 12px rgba(10,53,96,0.15)",
+      }}>
+        <div style={{ display: "flex", alignItems: "center", gap: isMobile ? "0.6rem" : "0.9rem" }}>
+          <div style={{
+            width: isMobile ? "32px" : "38px", height: isMobile ? "32px" : "38px", borderRadius: isMobile ? "8px" : "10px",
+            background: "rgba(66,165,245,0.15)", border: "1px solid rgba(66,165,245,0.3)",
+            display: "flex", alignItems: "center", justifyContent: "center",
+            flexShrink: 0, overflow: "hidden",
+          }}>
+            <svg width="26" height="26" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">
               <ellipse cx="32" cy="38" rx="16" ry="13" fill="#8B5E3C"/>
               <ellipse cx="32" cy="22" rx="12" ry="11" fill="#A0714F"/>
               <ellipse cx="22" cy="13" rx="5" ry="6" fill="#8B5E3C"/>
@@ -278,82 +418,157 @@ export default function JalSetuV6() {
             </svg>
           </div>
           <div>
-            <div style={{ fontFamily:"'Barlow Condensed', sans-serif", fontWeight:800, fontSize:"1.2rem", color:"#fff", letterSpacing:"0.04em", lineHeight:1 }}>
-              JalSetu <span style={{ fontSize:"0.7rem", fontWeight:500, opacity:0.5 }}>v7</span>
+            <div style={{
+              fontFamily: "'Barlow Condensed', sans-serif", fontWeight: 800,
+              fontSize: isMobile ? "1.1rem" : "1.3rem", color: "#fff", letterSpacing: "0.04em", lineHeight: 1,
+            }}>
+              JalSetu <span style={{ fontSize: "0.65rem", fontWeight: 500, opacity: 0.5, marginLeft: "0.2rem" }}></span>
             </div>
-            <div style={{ fontSize:"0.55rem", color:"rgba(255,255,255,0.45)", letterSpacing:"0.1em", textTransform:"uppercase", marginTop:"2px" }}>
-              Rainwater Harvesting Made Easy
+            <div style={{
+              fontSize: isMobile ? "0.45rem" : "0.52rem", color: "rgba(255,255,255,0.45)", letterSpacing: "0.12em",
+              textTransform: "uppercase", marginTop: "3px",
+            }}>
+              Rooftop RWH Assessment · IS:15797 · CGWB · Multi-Block · WSE
             </div>
           </div>
         </div>
-        <div style={{ display:"flex", alignItems:"center", gap:"0.6rem" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: "0.9rem" }}>
+          {!isMobile && (
+            <div style={{ fontSize: "0.55rem", color: "rgba(255,255,255,0.35)", textAlign: "right", lineHeight: 1.8 }}>
+              <div>IS:15797:2008 · IS:1172 · CGWB Guidelines</div>
+              <div>Multi-Block WSE Engine</div>
+            </div>
+          )}
           <button
             onClick={() => setShowHelp(true)}
+            title="Help & Instructions"
             style={{
               width: isMobile ? "32px" : "36px", height: isMobile ? "32px" : "36px",
               borderRadius: "8px", border: "1px solid rgba(255,255,255,0.2)",
               background: "rgba(255,255,255,0.1)", color: "#fff",
-              cursor: "pointer", fontSize: isMobile ? "0.85rem" : "1rem",
+              cursor: "pointer", fontSize: isMobile ? "0.85rem" : "1rem", fontWeight: 700,
               display: "flex", alignItems: "center", justifyContent: "center",
-              transition: "all 0.15s", backdropFilter: "blur(4px)",
+              transition: "all 0.15s ease",
             }}
             onMouseEnter={e => { e.currentTarget.style.background = "rgba(255,255,255,0.2)"; }}
             onMouseLeave={e => { e.currentTarget.style.background = "rgba(255,255,255,0.1)"; }}
-            title="Help & Instructions"
           >?</button>
         </div>
       </div>
 
-      <StepBar step={step} steps={steps} onStep={setStep} />
+      <div className="no-print">
+        <StepBar step={step} steps={steps} onStep={setStep} completedSteps={completedSteps} isMobile={isMobile} />
+      </div>
 
-      {/* Mobile results overlay */}
-      {isMobile && showResults && (
-        <div style={{ position:"fixed", inset:0, background:C.mistWhite, zIndex:100, overflowY:"auto", paddingTop:"56px" }}>
-          <div style={{ background:C.deepBlue, position:"fixed", top:0, left:0, right:0, height:"56px", display:"flex", alignItems:"center", padding:"0 1rem", zIndex:101, gap:"0.75rem" }}>
-            <button onClick={() => setShowResults(false)} style={{ background:"rgba(255,255,255,0.15)", border:"none", color:"#fff", borderRadius:"7px", padding:"0.42rem 0.8rem", cursor:"pointer", fontFamily:"'IBM Plex Mono', monospace", fontSize:"0.75rem" }}>← Back</button>
-            <span style={{ fontFamily:"'Barlow Condensed', sans-serif", fontWeight:700, color:"#fff", fontSize:"1.05rem" }}>Assessment Results</span>
-            <button onClick={handleExportPDF} style={{ marginLeft:"auto", background:"rgba(255,255,255,0.2)", border:"1px solid rgba(255,255,255,0.25)", color:"#fff", borderRadius:"7px", padding:"0.42rem 0.8rem", cursor:"pointer", fontFamily:"'IBM Plex Mono', monospace", fontSize:"0.72rem", fontWeight:600 }}>📄 PDF</button>
+      {/* Mobile / tablet results overlay */}
+      {(isMobile || isTablet) && showResults && (
+        <div style={{
+          position: "fixed", inset: 0, background: C.mistWhite, zIndex: 100,
+          overflowY: "auto", paddingTop: "60px", animation: "fadeIn 0.2s ease",
+        }}>
+          <div style={{
+            background: `linear-gradient(135deg, ${C.deepBlue}, ${C.hydroBlue})`,
+            position: "fixed", top: 0, left: 0, right: 0, height: "60px",
+            display: "flex", alignItems: "center", padding: "0 1.2rem", zIndex: 101, gap: "0.8rem",
+            boxShadow: "0 2px 12px rgba(10,53,96,0.15)",
+          }}>
+            <button className="btn-action" onClick={() => setShowResults(false)} style={{
+              background: "rgba(255,255,255,0.12)", border: "1px solid rgba(255,255,255,0.2)",
+              color: "#fff", borderRadius: "8px", padding: isMobile ? "0.55rem 1rem" : "0.45rem 0.9rem",
+              cursor: "pointer", minHeight: isMobile ? "44px" : undefined,
+              fontFamily: "'IBM Plex Mono', monospace", fontSize: isMobile ? "0.82rem" : "0.78rem", fontWeight: 500,
+              display: "flex", alignItems: "center", gap: "0.3rem", transition: "all 0.15s ease",
+            }}>← Back</button>
+            <span style={{
+              fontFamily: "'Barlow Condensed', sans-serif", fontWeight: 700,
+              color: "#fff", fontSize: "1.1rem",
+            }}>Assessment Results</span>
+            <button onClick={handleExportPDF} style={{
+              marginLeft: "auto", background: "rgba(255,255,255,0.2)", border: "1px solid rgba(255,255,255,0.25)",
+              color: "#fff", borderRadius: "8px", padding: "0.45rem 0.85rem", cursor: "pointer",
+              fontFamily: "'IBM Plex Mono', monospace", fontSize: "0.75rem", fontWeight: 600,
+            }}>📄 PDF</button>
           </div>
-          <ResultsPanel isMobile={isMobile} derived={derived} />
+          <ResultsPanel isMobile={true} derived={derived} />
         </div>
       )}
 
       {/* Main layout */}
-      <div style={{ display:"flex", height:`calc(100vh - ${56+46}px)`, overflow:"hidden" }}>
+      <div style={{ display: "flex", height: `calc(100vh - ${60 + 48}px)`, overflow: "hidden" }}>
         {/* Input panel */}
-        <div style={{ width: isMobile ? "100%" : "360px", flexShrink:0, background:C.pureWhite, borderRight: isMobile ? "none" : `1px solid ${C.lightBorder}`, display:"flex", flexDirection:"column", overflow:"hidden" }}>
+        <div style={{
+          width: isMobile ? "100%" : isTablet ? "340px" : "380px",
+          flexShrink: 0, background: C.pureWhite,
+          borderRight: isMobile ? "none" : `1px solid ${C.lightBorder}`,
+          display: "flex", flexDirection: "column", overflow: "hidden",
+        }}>
           {stepContent}
-          {/* Nav */}
-          <div style={{ padding:"0.85rem 1.4rem 1rem", borderTop:`1px solid ${C.lightBorder}`, background:C.pureWhite, display:"flex", gap:"0.6rem", flexShrink:0, alignItems:"stretch" }}>
+          {/* Nav buttons */}
+          <div style={{
+            padding: isMobile ? "0.85rem 1rem 1rem" : "1rem 1.5rem 1.25rem",
+            borderTop: `1px solid ${C.lightBorder}`,
+            background: C.pureWhite, display: "flex", gap: "0.7rem",
+            flexShrink: 0, alignItems: "stretch",
+          }}>
             {step > 1 && (
-              <button onClick={() => setStep(s => Math.max(s-1, 1))}
-                style={{ flex:"0 0 auto", minWidth:"80px", padding:"0.72rem 1rem", background:C.pureWhite, border:`1.5px solid ${C.lightBorder}`, borderRadius:"9px", color:C.structGrey, fontFamily:"'IBM Plex Mono', monospace", fontSize:"0.82rem", cursor:"pointer", fontWeight:500, whiteSpace:"nowrap" }}
-                onMouseEnter={e => e.target.style.borderColor=C.hydroBlue}
-                onMouseLeave={e => e.target.style.borderColor=C.lightBorder}
-              >← Back</button>
+              <button className="btn-nav" onClick={() => setStep(s => Math.max(s - 1, 1))} style={{
+                flex: "0 0 auto", minWidth: isMobile ? "70px" : "85px",
+                padding: isMobile ? "0.7rem 0.8rem" : "0.75rem 1rem",
+                background: C.pureWhite, border: `1.5px solid ${C.lightBorder}`, borderRadius: "10px",
+                color: C.structGrey, fontFamily: "'IBM Plex Mono', monospace",
+                fontSize: isMobile ? "0.78rem" : "0.82rem", cursor: "pointer", fontWeight: 500, whiteSpace: "nowrap",
+              }}>← Back</button>
             )}
             {step === 4 && !isMobile && (
-              <button onClick={handleExportPDF}
-                style={{ flex:"0 0 auto", padding:"0.72rem 1rem", background:C.pureWhite, border:`1.5px solid ${C.hydroBlue}40`, borderRadius:"9px", color:C.hydroBlue, fontFamily:"'IBM Plex Mono', monospace", fontSize:"0.78rem", cursor:"pointer", fontWeight:600, whiteSpace:"nowrap" }}
-                onMouseEnter={e => e.target.style.background=`${C.hydroBlue}10`}
-                onMouseLeave={e => e.target.style.background=C.pureWhite}
-                title="Download PDF assessment report including ML prediction"
-              >📄 PDF</button>
+              <button className="btn-nav" onClick={handleExportPDF} title="Download PDF assessment report including ML prediction"
+                style={{
+                  flex: "0 0 auto", padding: "0.75rem 1rem",
+                  background: C.pureWhite, border: `1.5px solid ${C.hydroBlue}40`, borderRadius: "10px",
+                  color: C.hydroBlue, fontFamily: "'IBM Plex Mono', monospace",
+                  fontSize: "0.78rem", cursor: "pointer", fontWeight: 600, whiteSpace: "nowrap",
+                }}>📄 PDF</button>
             )}
-            <button onClick={() => { if (step < 4) setStep(s => s+1); else if (isMobile) setShowResults(true); }}
-              style={{ flex:1, padding:"0.72rem 1rem", background: step===4 ? C.rechargeGreen : C.hydroBlue, border:"none", borderRadius:"9px", color:"#fff", fontFamily:"'IBM Plex Mono', monospace", fontSize: isMobile ? "0.78rem" : "0.82rem", cursor:"pointer", fontWeight:700, whiteSpace:"nowrap", overflow:"hidden", textOverflow:"ellipsis" }}
-              onMouseEnter={e => e.target.style.opacity="0.88"}
-              onMouseLeave={e => e.target.style.opacity="1"}
-            >
-              {step < 4 ? `Next: ${steps[step]} →` : isMobile ? "View Full Report →" : "✓ Assessment Complete"}
+            <button className="btn-nav" onClick={() => {
+              if (step < 4) setStep(s => s + 1);
+              else if (isMobile || isTablet) setShowResults(true);
+            }} style={{
+              flex: 1,
+              padding: isMobile ? "0.7rem 1rem" : "0.75rem 1.25rem",
+              background: step === 4
+                ? `linear-gradient(135deg, ${C.rechargeGreen}, ${C.aquiferTeal})`
+                : `linear-gradient(135deg, ${C.hydroBlue}, ${C.hydroBlueLight})`,
+              border: "none", borderRadius: "10px", color: "#fff",
+              fontFamily: "'IBM Plex Mono', monospace",
+              fontSize: isMobile ? "0.78rem" : "0.85rem",
+              cursor: "pointer", fontWeight: 700, whiteSpace: "nowrap",
+              overflow: "hidden", textOverflow: "ellipsis",
+              display: "inline-flex", alignItems: "center", justifyContent: "center", gap: "0.5rem",
+            }}>
+              {step < 4
+                ? `Next: ${steps[step]} →`
+                : (isMobile || isTablet) ? "📊 View Full Report" : "✓ Assessment Complete"}
             </button>
           </div>
         </div>
-        {!isMobile && (
-          <div style={{ flex:1, overflowY:"auto" }}>
-            <ResultsPanel isMobile={isMobile} derived={derived} />
+        {!isMobile && !isTablet && (
+          <div style={{ flex: 1, overflowY: "auto", background: C.mistWhite }}>
+            <ResultsPanel isMobile={false} derived={derived} />
           </div>
         )}
+      </div>
+
+      {/* Sticky live summary (desktop only) */}
+      <div className="no-print">
+        <StickyLiveCard
+          show={showSticky}
+          onToggle={() => setShowSticky(s => !s)}
+          annualRunoff={annualRunoff}
+          wse={wse}
+          tankSize={tankSize}
+          supplyRatio={supplyRatio}
+          isMobile={isMobile}
+          isTablet={isTablet}
+        />
       </div>
     </div>
   );
