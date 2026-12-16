@@ -33,7 +33,8 @@ from pydantic import BaseModel, Field
 from .models.common import (
     NUMERIC_FEATURES,
     CATEGORIC_FEATURES,
-    FEATURE_COLS,
+    VOLUME_NUMERIC_FEATURES,
+    VOLUME_FEATURE_COLS,
     get_encoded_feature_names,
     ARTIFACTS,
 )
@@ -135,7 +136,8 @@ def _load_models():
         structure_model = joblib.load(STRUCTURE_PATH)
 
         _VOLUME_FEAT_NAMES = get_encoded_feature_names(
-            volume_model.named_steps["preprocessor"]
+            volume_model.named_steps["preprocessor"],
+            VOLUME_NUMERIC_FEATURES,
         )
         _STRUCTURE_FEAT_NAMES = get_encoded_feature_names(
             structure_model.named_steps["preprocessor"]
@@ -158,14 +160,16 @@ def _load_models():
               f"  structure  -> {os.path.basename(STRUCTURE_PATH)}")
 
 
-def _frame_from_request(req: PredictRequest) -> pd.DataFrame:
+def _frame_from_request(req: PredictRequest, physics_volume: float) -> pd.DataFrame:
     """Build a single-row DataFrame in the exact column order used in training."""
     row = {
         **{c: getattr(req, c) for c in NUMERIC_FEATURES},
         **{c: getattr(req, c) for c in CATEGORIC_FEATURES},
+        # Volume model feature: always supplied (computed server-side if absent)
+        "physics_harvest_m3": physics_volume,
     }
     df = pd.DataFrame([row])
-    df = df[FEATURE_COLS]
+    df = df[VOLUME_FEATURE_COLS]
     return df
 
 
@@ -195,7 +199,7 @@ def _shap_waterfall_volume(X_enc: np.ndarray, df_row: pd.DataFrame) -> List[dict
     for name, sv in zip(_VOLUME_FEAT_NAMES, values):
         # Value of that feature for this row (raw, pre-one-hot)
         raw = None
-        if name in NUMERIC_FEATURES:
+        if name in df_row.columns:
             raw = float(df_row[name].iloc[0])
         entries.append({
             "feature": name,
@@ -252,7 +256,7 @@ def health():
             "volume_regressor": os.path.basename(VOLUME_PATH),
             "structure_classifier": os.path.basename(STRUCTURE_PATH),
         },
-        "n_features": len(NUMERIC_FEATURES) + len(CATEGORIC_FEATURES),
+        "n_features": len(VOLUME_FEATURE_COLS),
     }
 
 
@@ -266,7 +270,16 @@ def predict(req: PredictRequest, include_structure_shap: bool = False):
     """
     _load_models()
 
-    df_row = _frame_from_request(req)
+    # ── physics baseline (optional client-provided, else server computes) ──
+    if req.physics_harvest_m3 is not None:
+        physics_volume = float(req.physics_harvest_m3)
+    else:
+        physics_volume = (
+            req.rainfall_mm * req.total_area_m2 * req.runoff_coeff_C
+            * (1 - req.first_flush_pct / 100.0) / 1000.0
+        )
+
+    df_row = _frame_from_request(req, physics_volume)
 
     # Transform once per model (avoids repeated ColumnTransformer work)
     vol_pre = _volume_model.named_steps["preprocessor"]
@@ -286,15 +299,6 @@ def predict(req: PredictRequest, include_structure_shap: bool = False):
     proba_map = {str(c): round(float(p), 4) for c, p in zip(classes, cls_proba)}
     ml_label = str(classes[int(np.argmax(cls_proba))])
     confidence = proba_map.get(ml_label, 0.0)
-
-    # ── physics baseline (optional client-provided, else server computes) ──
-    if req.physics_harvest_m3 is not None:
-        physics_volume = float(req.physics_harvest_m3)
-    else:
-        physics_volume = (
-            req.rainfall_mm * req.total_area_m2 * req.runoff_coeff_C
-            * (1 - req.first_flush_pct / 100.0) / 1000.0
-        )
 
     # ── SHAP ──────────────────────────────────────────────────────────────────
     explanation = {"volume_waterfall": _shap_waterfall_volume(X_vol, df_row)}

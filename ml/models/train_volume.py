@@ -23,7 +23,7 @@ from .common import (
     load_dataset, get_features_targets, train_test_splitter,
     cross_validate_model, build_pipeline, feature_importance_frame,
     write_json, save_model,
-    ARTIFACTS, TARGET_REGRESS, TARGET_PHYSICS,
+    ARTIFACTS, TARGET_REGRESS, TARGET_PHYSICS, VOLUME_NUMERIC_FEATURES,
 )
 
 
@@ -63,12 +63,12 @@ def train_volume_model(random_state: int = 42) -> dict:
     # ── 3. Build pipeline ──────────────────────────────────────────────────────
     print("\n[3/6] Building pipeline (ColumnTransformer + RandomForestRegressor) ...")
     pipeline = build_pipeline("regressor", RandomForestRegressor(
-        n_estimators=300,
+        n_estimators=100,        # physics feature lets a 100-tree forest beat the old 300
         max_depth=None,          # let trees grow fully (ensemble handles overfitting)
         min_samples_leaf=5,      # mild regularisation
         n_jobs=-1,
         random_state=random_state,
-    ))
+    ), numeric_features=VOLUME_NUMERIC_FEATURES)
 
     # ── 4. Fit ─────────────────────────────────────────────────────────────────
     print("\n[4/6] Fitting model ...")
@@ -114,7 +114,7 @@ def train_volume_model(random_state: int = 42) -> dict:
     print(f"  CV R² = {cv_result['mean']:.4f} ± {cv_result['std']:.4f}")
 
     # ── Feature importance ─────────────────────────────────────────────────────
-    fi_df = feature_importance_frame(pipeline, "regressor")
+    fi_df = feature_importance_frame(pipeline, "regressor", VOLUME_NUMERIC_FEATURES)
     metrics["top_10_features"] = fi_df.head(10).to_dict("records")
 
     # ── 6. Save ────────────────────────────────────────────────────────────────

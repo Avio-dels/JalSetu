@@ -4,9 +4,9 @@
 
 | Metric | ML (RandomForest) | Fixed-C Physics | Improvement |
 |--------|-------------------|-----------------|-------------|
-| R²     | 0.9868 | 0.8739 | +0.1129 |
-| MAE (m³) | 4.380 | 17.175 | +74.5% |
-| RMSE (m³) | 7.093 | 21.917 | +67.6% |
+| R²     | 0.9947 | 0.8739 | +0.1207 |
+| MAE (m³) | 2.929 | 17.175 | +82.9% |
+| RMSE (m³) | 4.505 | 21.917 | +79.4% |
 
 - **Test set size:** 1,306 rows
 - **Random seed:** 42
@@ -23,9 +23,9 @@ are what the ML regressor learns.
 
 | | ML Residual | Physics Residual |
 |-|-------------|-----------------|
-| Mean | 0.077 m³ | 17.155 m³ |
-| Std  | 7.093 m³ | 13.640 m³ |
-| Max |53.709 m³ | 82.237 m³ |
+| Mean | -0.291 m³ | 17.155 m³ |
+| Std  | 4.495 m³ | 13.640 m³ |
+| Max |32.027 m³ | 82.237 m³ |
 
 ## Deviation model (what ML learns)
 

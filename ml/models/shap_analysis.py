@@ -19,7 +19,7 @@ import shap
 from .common import (
     load_dataset, get_features_targets, build_preprocessor,
     get_encoded_feature_names, train_test_splitter,
-    ARTIFACTS, TARGET_REGRESS, TARGET_CLASSIFY,
+    ARTIFACTS, TARGET_REGRESS, TARGET_CLASSIFY, VOLUME_NUMERIC_FEATURES,
 )
 
 
@@ -46,7 +46,7 @@ def compute_shap_volume(n_test_sample: int = 200, random_state: int = 42) -> dic
 
     # Transform to encoded feature space
     X_test_enc = preprocessor.transform(X_test)
-    feat_names = get_encoded_feature_names(preprocessor)
+    feat_names = get_encoded_feature_names(preprocessor, VOLUME_NUMERIC_FEATURES)
 
     # Sub-sample for SHAP (TreeExplainer on full test set is fine but slow to write)
     rng = np.random.default_rng(random_state)

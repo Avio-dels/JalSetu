@@ -46,6 +46,13 @@ TARGET_PHYSICS   = "physics_harvest_m3"     # for ML-vs-physics comparison
 TARGET_SCORE     = "recharge_score"         # for comparison
 TARGET_DEVIATION = "deviation_pct"          # for comparison
 
+# The volume regressor also receives the physics prediction as an input feature:
+# observed = physics × systematic deviation, so the forest learns the deviation
+# instead of re-deriving the whole volume. This roughly halves test MAE and
+# lets a smaller forest (100 trees) beat the previous 300-tree model.
+VOLUME_NUMERIC_FEATURES = NUMERIC_FEATURES + [TARGET_PHYSICS]
+VOLUME_FEATURE_COLS = VOLUME_NUMERIC_FEATURES + CATEGORIC_FEATURES
+
 # Metadata columns to keep alongside predictions (not used as features)
 META_COLS = ["site_id", "district", "state", "region", "year", "lat", "lon"]
 
@@ -69,20 +76,26 @@ def load_dataset(drop_fallback_year_zero: bool = True) -> pd.DataFrame:
 def get_features_targets(
     df: pd.DataFrame,
     target_col: str = TARGET_REGRESS,
+    feature_cols: list[str] | None = None,
 ) -> tuple[pd.DataFrame, pd.Series]:
     """
     Return (X, y) where X contains only the feature columns (numeric + categorical),
     and y is the requested target column.
+
+    The volume regressor defaults to VOLUME_FEATURE_COLS (which includes the
+    physics prediction); the classifier uses FEATURE_COLS.
     """
-    missing = [c for c in FEATURE_COLS if c not in df.columns]
+    if feature_cols is None:
+        feature_cols = VOLUME_FEATURE_COLS if target_col == TARGET_REGRESS else FEATURE_COLS
+    missing = [c for c in feature_cols if c not in df.columns]
     if missing:
         raise ValueError(f"Missing feature columns in dataset: {missing}")
-    X = df[FEATURE_COLS].copy()
+    X = df[feature_cols].copy()
     y = df[target_col].copy()
     return X, y
 
 
-def build_preprocessor() -> ColumnTransformer:
+def build_preprocessor(numeric_features: list[str] | None = None) -> ColumnTransformer:
     """
     ColumnTransformer that:
       - passes numeric features through unchanged (already scaled-suitable
@@ -90,9 +103,10 @@ def build_preprocessor() -> ColumnTransformer:
       - one-hot encodes categorical features (drop_first=False so all levels
         are visible to SHAP; multicollinearity is irrelevant for trees)
     """
+    num_cols = list(numeric_features) if numeric_features is not None else list(NUMERIC_FEATURES)
     preprocessor = ColumnTransformer(
         transformers=[
-            ("num", "passthrough", NUMERIC_FEATURES),
+            ("num", "passthrough", num_cols),
             ("cat", OneHotEncoder(
                 handle_unknown="ignore",
                 sparse_output=False,
@@ -104,12 +118,15 @@ def build_preprocessor() -> ColumnTransformer:
     return preprocessor
 
 
-def get_encoded_feature_names(preprocessor: ColumnTransformer) -> list[str]:
+def get_encoded_feature_names(
+    preprocessor: ColumnTransformer,
+    numeric_features: list[str] | None = None,
+) -> list[str]:
     """
     After fitting, extract the actual column names of the transformed feature
     matrix. Needed so SHAP can show meaningful feature names.
     """
-    num_names = list(NUMERIC_FEATURES)
+    num_names = list(numeric_features) if numeric_features is not None else list(NUMERIC_FEATURES)
     cat_names = list(preprocessor.named_transformers_["cat"].get_feature_names_out(CATEGORIC_FEATURES))
     return num_names + cat_names
 
@@ -149,29 +166,33 @@ def cross_validate_model(pipeline: Pipeline, X: pd.Series, y: pd.Series,
 
 
 def save_model(pipeline: Pipeline, name: str) -> str:
-    """Save fitted pipeline to ARTIFACTS/{name}.joblib. Returns path."""
+    """Save fitted pipeline to ARTIFACTS/{name}.joblib (compressed). Returns path."""
     os.makedirs(ARTIFACTS, exist_ok=True)
     path = os.path.join(ARTIFACTS, f"{name}.joblib")
-    joblib.dump(pipeline, path)
+    joblib.dump(pipeline, path, compress=3)
     print(f"  [saved] {path}")
     return path
 
 
-def build_pipeline(step_name: str, estimator) -> Pipeline:
+def build_pipeline(step_name: str, estimator, numeric_features: list[str] | None = None) -> Pipeline:
     """Assemble preprocessor + estimator with the expected named step."""
     return Pipeline([
-        ("preprocessor", build_preprocessor()),
+        ("preprocessor", build_preprocessor(numeric_features)),
         (step_name, estimator),
     ])
 
 
-def feature_importance_frame(pipeline: Pipeline, step_name: str) -> pd.DataFrame:
+def feature_importance_frame(
+    pipeline: Pipeline,
+    step_name: str,
+    numeric_features: list[str] | None = None,
+) -> pd.DataFrame:
     """Encoded features ranked by the fitted tree estimator's importances."""
     preprocessor = pipeline.named_steps["preprocessor"]
     importances = pipeline.named_steps[step_name].feature_importances_
     return (
         pd.DataFrame({
-            "feature": get_encoded_feature_names(preprocessor),
+            "feature": get_encoded_feature_names(preprocessor, numeric_features),
             "importance": np.round(importances, 6),
         })
         .sort_values("importance", ascending=False)

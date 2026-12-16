@@ -33,8 +33,9 @@ ml/                        Python ML framework
 
 Fixed-C physics: `V = R × A × C × (1 − FF) / 1000`. It misses systematic losses from
 soil infiltration, roof degradation, seasonal overflow, and regional effects. The ML
-regressor learns exactly that residual: **test R² 0.987 vs physics 0.874, MAE 4.4 m³
-vs 17.2 m³ (74% better)**. SHAP makes every prediction audit-able.
+regressor takes the physics prediction as an input feature and learns that residual
+with a smaller 100-tree forest: **test R² 0.995 vs physics 0.874, MAE 2.9 m³
+vs 17.2 m³ (83% better)**. SHAP makes every prediction audit-able.
 
 ## Run
 
@@ -68,12 +69,12 @@ with confidence, and a SHAP waterfall. **📄 PDF** exports the full report.
 
 | Model | Test Metric | vs Physics baseline |
 |-------|-------------|---------------------|
-| Volume regressor | R² 0.987, MAE 4.4 m³ | MAE improved 74.5% (17.2 → 4.4 m³) |
-| Structure classifier | Accuracy 94.9%, F1-macro 0.756 | percolation_pit F1 0.964, storage_tank F1 0.966 |
-| SHAP (volume) | total_area_m2 › rainfall_mm › runoff_coeff_C | matches V = R×A×C×… |
+| Volume regressor | R² 0.995, MAE 2.9 m³ | MAE improved 82.9% (17.2 → 2.9 m³) |
+| Structure classifier | Accuracy 95.0%, F1-macro 0.760 | percolation_pit F1 0.965, storage_tank F1 0.965 |
+| SHAP (volume) | physics_harvest_m3 › seasonality_index › roof_age_yr | physics baseline + residual drivers |
 | SHAP (structure) | soil_k_mmhr › gw_depth_m › soil_type | matches CGWB k<0.5 → storage_tank rule |
 
-recharge_trench is a rare class (2.3%) — F1 0.34, treat its recommendation as advisory.
+recharge_trench is a rare class (2.3%) — F1 0.35, treat its recommendation as advisory.
 Class imbalance is mitigated with `class_weight='balanced'`.
 
 ## Data pipeline provenance

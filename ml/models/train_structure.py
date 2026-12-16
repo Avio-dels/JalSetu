@@ -64,7 +64,7 @@ def train_structure_model(random_state: int = 42) -> dict:
     # ── 3. Build pipeline ──────────────────────────────────────────────────────
     print("\n[3/6] Building pipeline (ColumnTransformer + RandomForestClassifier) ...")
     pipeline = build_pipeline("classifier", RandomForestClassifier(
-        n_estimators=300,
+        n_estimators=100,        # 100 trees matches 300 on accuracy/F1-macro, 3x smaller
         max_depth=None,
         min_samples_leaf=5,
         class_weight="balanced",     # critical: recharge_trench is 2.3%
