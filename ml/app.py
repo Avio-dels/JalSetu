@@ -4,10 +4,10 @@ ml/app.py
 FastAPI backend serving JalSetu ML predictions + explanations.
 
 Endpoints:
-  GET  /api/health                    – health check + model metadata
-  POST /api/predict                   – ML harvest prediction + structure
-                                        recommendation + physics comparison +
-                                        local SHAP waterfall (volume model)
+  GET  /health  &  /api/health         – health check + model metadata
+  POST /api/predict                    – ML harvest prediction + structure
+                                         recommendation + physics comparison +
+                                         local SHAP waterfall (volume model)
 
 Run:  uvicorn ml.app:app --reload --port 8000
 """
@@ -137,8 +137,8 @@ def _load_models():
     )
 
     print("[ml.app] models loaded:\n"
-          f"  volume     → {os.path.basename(VOLUME_PATH)}\n"
-          f"  structure  → {os.path.basename(STRUCTURE_PATH)}")
+          f"  volume     -> {os.path.basename(VOLUME_PATH)}\n"
+          f"  structure  -> {os.path.basename(STRUCTURE_PATH)}")
 
 
 def _frame_from_request(req: PredictRequest) -> pd.DataFrame:
@@ -211,6 +211,7 @@ def _structure_explanation(df_row: pd.DataFrame) -> List[dict]:
 
 
 # ── endpoints ─────────────────────────────────────────────────────────────────
+@app.get("/health")
 @app.get("/api/health")
 def health():
     try:

@@ -12,3 +12,13 @@ Project root is `ml/`. Run the data pipeline with:
 
     python -m ml.pipeline.build_dataset
 """
+
+import sys
+
+# Windows consoles/pipes default to cp1252 and crash on the pipeline's
+# unicode progress output (→, ✓, ═). Force UTF-8 where supported.
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
