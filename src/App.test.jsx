@@ -85,7 +85,7 @@ describe("App smoke flow", () => {
   });
 
   it("walks through all 4 steps, shows the ML tab and exports the PDF", async () => {
-    stubFetch(mockJsonResponse(200, PREDICTION));
+    const fetchMock = stubFetch(mockJsonResponse(200, PREDICTION));
 
     render(<App />);
     expect(screen.getByText(/Where is your building\?/i)).toBeTruthy();
@@ -110,6 +110,37 @@ describe("App smoke flow", () => {
     expect(report.mlPrediction.new).toBe(true);
     expect(report.mlPrediction.ml_volume_m3).toBe("41.2");
     expect(report.mlPrediction.class).toBe("percolation pit");
+    expect(report.roofAgeYr).toBe(15);
+
+    const predictCall = fetchMock.mock.calls.find(([url]) => String(url).endsWith("/predict"));
+    expect(predictCall).toBeTruthy();
+    const sent = JSON.parse(predictCall[1].body);
+    expect(sent.seasonality_index).toBeCloseTo(0.7942, 4); // Amravati observed mean
+    expect(sent.roof_age_yr).toBe(15);
+  }, 15000);
+
+  it("sends the user-entered roof age to the ML API", async () => {
+    const fetchMock = stubFetch(mockJsonResponse(200, PREDICTION));
+
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: /Next: Roof Blocks/i }));
+    expect(await screen.findByText("Roof Catchment Blocks")).toBeTruthy();
+
+    const roofAgeInput = screen.getByPlaceholderText("e.g. 20");
+    fireEvent.change(roofAgeInput, { target: { value: "28" } });
+    fireEvent.click(screen.getByRole("button", { name: /Next: Demand/i }));
+    expect(await screen.findByText("Water Demand Assessment")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Next: Subsurface/i }));
+    expect(await screen.findByText("Subsurface Conditions")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Assessment Complete/i }));
+
+    await waitFor(() => {
+      const predictCall = fetchMock.mock.calls.find(([url]) => String(url).endsWith("/predict"));
+      expect(predictCall).toBeTruthy();
+      const sent = JSON.parse(predictCall[1].body);
+      expect(sent.roof_age_yr).toBe(28);
+      expect(sent.seasonality_index).toBeCloseTo(0.7942, 4);
+    }, { timeout: 3000 });
   }, 15000);
 
   it("shows a friendly ML error when the API rejects the request", async () => {

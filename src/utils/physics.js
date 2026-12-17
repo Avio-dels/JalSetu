@@ -10,8 +10,8 @@ export function calcMultiBlockRunoff(blocks, rain, ffFactor) {
   }, 0);
 }
 
-export function calcMonthlyRunoff(rain, area, coeff, ffFactor) {
-  const rows = MONTHLY_DIST.map(({ month, share }) => {
+export function calcMonthlyRunoff(rain, area, coeff, ffFactor, monthlyDist = MONTHLY_DIST) {
+  const rows = monthlyDist.map(({ month, share }) => {
     const monthRain = rain * share;
     const rawRunoff = monthRain * area * coeff / 1000;
     const ff = share > 0.02 ? ffFactor : 0;

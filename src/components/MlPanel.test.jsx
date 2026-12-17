@@ -12,6 +12,8 @@ const SAMPLE_ML = {
     slope_pct: 2,
     population: 6,
     lpcd: 135,
+    seasonality_index: 0.7942,
+    roof_age_yr: 15,
   },
   ml_prediction: { harvest_volume_m3: 41.2 },
   structure: {
@@ -53,6 +55,7 @@ describe("MlPanel", () => {
     expect(html).toContain("Soil absorption rate");
     expect(html).toContain("How reliable is this?");
     expect(html).toContain("Technical details for engineers");
+    expect(html).toContain("Amravati&#x27;s monsoon pattern (79% of rain in the 3 wettest months) and a 15-year-old roof");
   });
 
   it("renders a friendly loading state", () => {

@@ -122,7 +122,7 @@ JalSetu AI directly addresses every component of this statement.
 - **Multi-block roof input** — define multiple roof sections with individual materials and dimensions
 - **9 roof material types** with IS:15797-compliant runoff coefficients (RCC, GI sheet, Mangalore tile, gravel, and more)
 - **First-flush deduction** — configurable loss percentage per Kiran & Kumar (2023)
-- **Monthly runoff distribution** using regional monsoon patterns
+- **District-aware monthly runoff distribution** — uses the district's regional monsoon regime (Marathwada vs west Maharashtra vs other regimes) for water-balance and tank-sizing simulations
 
 ### Water Balance Model
 - **Monthly simulation:** `Sₜ = min(max(Sₜ₋₁ + Qₜ − Dₜ, 0), Capacity)`
@@ -141,6 +141,7 @@ JalSetu AI directly addresses every component of this statement.
 - **Random Forest structure classifier** — recommends storage tank / percolation pit / recharge trench (95.0% test accuracy, 0.760 F1-macro) with class probabilities
 - **SHAP explanations** — global feature importance and a local waterfall for every prediction via `TreeExplainer`
 - **ML Analysis tab** — side-by-side ML vs physics prediction, structure confidence, and SHAP drivers
+- **Site-accurate ML inputs** — sends the district's observed mean monsoon seasonality (from the training data) and the user-entered roof age, so the AI's seasonality and roof-age factors reflect the actual site
 - **PDF report** — A4 engineering report with design calculations and the ML prediction section
 
 ### User Interface
@@ -163,6 +164,7 @@ Step 1 — Location & Rainfall
 
 Step 2 — Roof Configuration
   ↓  Add one or more roof blocks (L × W × material)
+  ↓  Enter roof age (years) for the AI degradation adjustment
   ↓  System assigns IS:15797 runoff coefficient per material
   ↓  First-flush volume deducted (configurable %, default 10%)
 
@@ -291,7 +293,9 @@ Fixed-C physics — `V = R × A × C × (1 − FF) / 1000` — misses systematic
 infiltration, roof degradation, seasonal overflow, and regional effects. The regressor takes
 `physics_harvest_m3` as an input feature and learns that residual with a 100-tree forest:
 **test R² 0.995 vs physics 0.874, MAE 2.9 m³ vs 17.2 m³ (83% better)**. SHAP makes every
-prediction auditable.
+prediction auditable. The web app feeds the model the district's observed mean
+`seasonality_index` (rather than a single global constant) and the user-entered
+`roof_age_yr`, so those SHAP factors reflect the actual site and district.
 
 ### ML API endpoints
 
@@ -560,14 +564,16 @@ constants.js
   ├── C                        — Palette, status colors, shadows
   ├── RUNOFF_COEFFICIENTS      — C values per roof material
   ├── BUILDING_TYPES           — LPCD and non-potable split per type
-  ├── MONTHLY_DIST             — Regional monsoon monthly shares
+  ├── MONTHLY_DIST_BY_REGION   — Regional monsoon monthly shares (Marathwada, west Maharashtra, …)
+  ├── DISTRICT_PROFILE         — District → region + observed mean seasonality index
+  ├── getMonthlyDist / getSeasonalityIndex — District-aware helpers for physics + ML
   ├── GW_ZONES / SOIL_DATA     — Groundwater depth and soil k by district/type
-  ├── ML_API / SEASONALITY_IDX — ML service config and seasonality feature
+  ├── ML_API / SEASONALITY_IDX — ML service config and fallback seasonality feature
   └── Shared input/button/card styles
 
 utils/physics.js
   ├── calcMultiBlockRunoff()   — Weighted-C runoff across roof blocks
-  ├── calcMonthlyRunoff()      — Monthly distribution using monsoon pattern
+  ├── calcMonthlyRunoff()      — Monthly distribution using the district's monsoon pattern
   ├── calcWaterBalance()       — Month-by-month Sₜ simulation
   ├── calcWSE()                — Water Saving Efficiency
   ├── calcReliability()        — Supply reliability (months/year)

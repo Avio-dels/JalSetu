@@ -13,6 +13,13 @@ import {
   calcRechargeRec,
   calcDesignParams,
 } from "./physics";
+import {
+  MONTHLY_DIST,
+  MONTHLY_DIST_BY_REGION,
+  SEASONALITY_IDX,
+  getMonthlyDist,
+  getSeasonalityIndex,
+} from "../constants";
 
 describe("calcMultiBlockRunoff", () => {
   it("sums runoff across blocks with material coefficients and first-flush loss", () => {
@@ -31,6 +38,39 @@ describe("calcMultiBlockRunoff", () => {
     ];
     // 1000 * 100 * 0.80 / 1000 = 80
     expect(calcMultiBlockRunoff(blocks, 1000, 0)).toBeCloseTo(80, 6);
+  });
+});
+
+describe("district rainfall profiles", () => {
+  it("maps districts to regional monthly distributions that sum to 1", () => {
+    for (const dist of Object.values(MONTHLY_DIST_BY_REGION)) {
+      expect(dist).toHaveLength(12);
+      const total = dist.reduce((s, row) => s + row.share, 0);
+      expect(total).toBeCloseTo(1, 6);
+    }
+    expect(getMonthlyDist("Amravati")).toEqual(MONTHLY_DIST);
+    expect(getMonthlyDist("Pune")).toEqual(MONTHLY_DIST_BY_REGION.west_maharashtra);
+    expect(getMonthlyDist("Pune")).not.toEqual(MONTHLY_DIST);
+    expect(getMonthlyDist("Unknown District")).toEqual(MONTHLY_DIST);
+  });
+
+  it("uses observed district seasonality with a fallback for custom sites", () => {
+    expect(getSeasonalityIndex("Amravati")).toBeCloseTo(0.7942, 4);
+    expect(getSeasonalityIndex("Pune")).toBeCloseTo(0.7262, 4);
+    expect(getSeasonalityIndex("Custom")).toBe(SEASONALITY_IDX);
+    expect(getSeasonalityIndex("Unknown District")).toBe(SEASONALITY_IDX);
+  });
+
+  it("calcMonthlyRunoff accepts a district-specific distribution", () => {
+    const rows = calcMonthlyRunoff(870, 180, 0.8, 0.1, getMonthlyDist("Pune"));
+    expect(rows).toHaveLength(12);
+    const annual = 870 * 180 * 0.8 * 0.9 / 1000;
+    const sum = rows.reduce((s, r) => s + r.runoff, 0);
+    expect(sum).toBeCloseTo(annual, 1);
+    // Pune's west-Maharashtra regime puts more rain in June than Marathwada's.
+    const puneJune = rows.find(r => r.month === "Jun").runoff;
+    const marathwadaJune = calcMonthlyRunoff(870, 180, 0.8, 0.1).find(r => r.month === "Jun").runoff;
+    expect(puneJune).toBeGreaterThan(marathwadaJune);
   });
 });
 

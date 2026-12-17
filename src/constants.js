@@ -65,14 +65,58 @@ export const BUILDING_TYPES = {
   "Industry":         { lpcd: 30,  nonPotablePct: 0.80 },
 };
 
-export const MONTHLY_DIST = [
-  { month: "Jan", share: 0.012 }, { month: "Feb", share: 0.008 },
-  { month: "Mar", share: 0.005 }, { month: "Apr", share: 0.003 },
-  { month: "May", share: 0.010 }, { month: "Jun", share: 0.095 },
-  { month: "Jul", share: 0.230 }, { month: "Aug", share: 0.260 },
-  { month: "Sep", share: 0.210 }, { month: "Oct", share: 0.120 },
-  { month: "Nov", share: 0.030 }, { month: "Dec", share: 0.017 },
+const MONTH_NAMES = [
+  "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+  "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
 ];
+
+// Regional monsoon regimes (mirrors ml/config.py MONTHLY_SHARES). Each list is
+// the share of annual rainfall per calendar month (Jan → Dec).
+const MONTHLY_SHARES = {
+  marathwada:       [0.012, 0.008, 0.005, 0.003, 0.010, 0.095, 0.230, 0.260, 0.210, 0.120, 0.030, 0.017],
+  west_maharashtra: [0.010, 0.006, 0.004, 0.003, 0.020, 0.130, 0.250, 0.260, 0.180, 0.090, 0.030, 0.017],
+  south:            [0.015, 0.010, 0.010, 0.020, 0.040, 0.120, 0.170, 0.150, 0.140, 0.170, 0.100, 0.055],
+  north:            [0.020, 0.015, 0.010, 0.005, 0.020, 0.080, 0.220, 0.220, 0.170, 0.080, 0.010, 0.150],
+  east:             [0.012, 0.010, 0.008, 0.010, 0.030, 0.130, 0.240, 0.230, 0.180, 0.110, 0.025, 0.015],
+  central:          [0.015, 0.010, 0.008, 0.005, 0.015, 0.110, 0.250, 0.260, 0.190, 0.090, 0.020, 0.027],
+  gujarat:          [0.010, 0.008, 0.005, 0.003, 0.010, 0.130, 0.270, 0.250, 0.180, 0.060, 0.020, 0.054],
+  northeast:        [0.030, 0.050, 0.090, 0.150, 0.180, 0.200, 0.130, 0.090, 0.050, 0.020, 0.007, 0.003],
+};
+
+function toMonthlyDist(shares) {
+  return MONTH_NAMES.map((month, i) => ({ month, share: shares[i] }));
+}
+
+export const MONTHLY_DIST_BY_REGION = Object.fromEntries(
+  Object.entries(MONTHLY_SHARES).map(([region, shares]) => [region, toMonthlyDist(shares)])
+);
+export const MONTHLY_DIST = MONTHLY_DIST_BY_REGION.marathwada;
+
+// District → rainfall region + observed mean seasonality index (fraction of
+// annual rain in the 3 wettest consecutive months) from the 6,528-row training
+// set. Custom falls back to the legacy default seasonality.
+export const DISTRICT_PROFILE = {
+  "Amravati":   { region: "marathwada",       seasonality: 0.7942 },
+  "Osmanabad":  { region: "marathwada",       seasonality: 0.7028 },
+  "Nagpur":     { region: "marathwada",       seasonality: 0.7988 },
+  "Pune":       { region: "west_maharashtra", seasonality: 0.7262 },
+  "Aurangabad": { region: "marathwada",       seasonality: 0.7537 },
+  "Latur":      { region: "marathwada",       seasonality: 0.7069 },
+  "Nanded":     { region: "marathwada",       seasonality: 0.7579 },
+  "Yavatmal":   { region: "marathwada",       seasonality: 0.7806 },
+  "Wardha":     { region: "marathwada",       seasonality: 0.7951 },
+  "Chandrapur": { region: "marathwada",       seasonality: 0.7775 },
+  "Custom":     { region: "marathwada",       seasonality: null },
+};
+
+export function getDistrictProfile(district) {
+  return DISTRICT_PROFILE[district] || DISTRICT_PROFILE.Custom;
+}
+
+export function getMonthlyDist(district) {
+  const { region } = getDistrictProfile(district);
+  return MONTHLY_DIST_BY_REGION[region] || MONTHLY_DIST;
+}
 
 // ───────────────────────────────────────────────────────────────────────────────
 // ML Integration (Objective 5) — FastAPI backend serving the trained models.
@@ -80,6 +124,10 @@ export const MONTHLY_DIST = [
 export const ML_API = import.meta.env.VITE_ML_API || "http://localhost:8000/api";
 export const SEASONALITY_IDX =
   MONTHLY_DIST.map(m => m.share).sort((a, b) => b - a).slice(0, 3).reduce((s, x) => s + x, 0);
+
+export function getSeasonalityIndex(district) {
+  return getDistrictProfile(district).seasonality ?? SEASONALITY_IDX;
+}
 
 export const GW_ZONES = {
   "Amravati":   { depth: 12, aquifer: "Basalt",   recharge: "Moderate" },

@@ -148,11 +148,12 @@ export function buildMlPayload({
   buildingType,
   primaryRoofMaterial,
   annualRunoff,
+  seasonalityIdx = SEASONALITY_IDX,
   roofAgeYr = 15,
 }) {
   return {
     rainfall_mm:        rainNum,
-    seasonality_index:  SEASONALITY_IDX,
+    seasonality_index:  seasonalityIdx,
     total_area_m2:      Math.max(totalArea, 1),
     runoff_coeff_C:     weightedC,
     first_flush_pct:    Math.min(Math.max(firstFlushPct, 0), 25),

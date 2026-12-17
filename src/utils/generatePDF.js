@@ -142,6 +142,7 @@ export function generatePDFReport(data) {
   kvRow("Ground Slope", `${data.slopeNum}%`);
   kvRow("GW Depth", `${data.gwDepth} m BGL`);
   kvRow("Soil Type", data.soilType);
+  kvRow("Roof Age", `${data.roofAgeYr ?? 15} years`);
   kvRow("First-Flush Loss", `${data.firstFlushPct}%`);
   kvRow("Dry Season", `${data.dryMos} months`);
   y += 3;

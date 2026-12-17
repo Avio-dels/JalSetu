@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useMemo, useRef, lazy, Suspense } fro
 
 import {
   C, RUNOFF_COEFFICIENTS, BUILDING_TYPES, GW_ZONES,
+  getMonthlyDist, getSeasonalityIndex,
 } from "./constants";
 import {
   calcMultiBlockRunoff, calcMonthlyRunoff, calcWaterBalance, calcWSE,
@@ -99,6 +100,7 @@ export default function JalSetuV6() {
   const [population,    setPopulation]   = useState(saved?.population ?? 6);
   const [customLPCD,    setCustomLPCD]   = useState(saved?.customLPCD ?? "");
   const [soilType,      setSoilType]     = useState(saved?.soilType ?? "Black Cotton Soil");
+  const [roofAge,       setRoofAge]      = useState(saved?.roofAge ?? 15);
   const [roofBlocks,    setRoofBlocks]   = useState(saved?.roofBlocks ?? [
     { id: 1, length: 15, width: 12, roofType: "RCC / Concrete (Flat)" }
   ]);
@@ -130,9 +132,9 @@ export default function JalSetuV6() {
   // Auto-save to localStorage on every state change
   useEffect(() => {
     saveState({ district, customGW, rainfall, slope, firstFlushPct, dryMonths,
-      buildingType, population, customLPCD, soilType, roofBlocks });
+      buildingType, population, customLPCD, soilType, roofAge, roofBlocks });
   }, [district, customGW, rainfall, slope, firstFlushPct, dryMonths,
-      buildingType, population, customLPCD, soilType, roofBlocks]);
+      buildingType, population, customLPCD, soilType, roofAge, roofBlocks]);
 
   const addBlock = useCallback(() => {
     if (roofBlocks.length >= 6) return;
@@ -182,7 +184,10 @@ export default function JalSetuV6() {
       ? roofBlocks.reduce((s,b) => { const a=Math.max((parseFloat(b.length)||0)*(parseFloat(b.width)||0),0); return s+a*(RUNOFF_COEFFICIENTS[b.roofType]?.C||0.80); }, 0) / totalArea
       : 0.80;
     const annualRunoff  = calcMultiBlockRunoff(roofBlocks, rainNum, ffFactor);
-    const monthlyRunoff = calcMonthlyRunoff(rainNum, totalArea, weightedC, ffFactor);
+    const monthlyDist   = getMonthlyDist(district);
+    const seasonalityIdx = getSeasonalityIndex(district);
+    const roofAgeYr     = Math.min(Math.max(parseFloat(roofAge) || 0, 0), 50);
+    const monthlyRunoff = calcMonthlyRunoff(rainNum, totalArea, weightedC, ffFactor, monthlyDist);
     const dailyDemand   = (popNum * lpcd) / 1000;
     const annualDemand  = dailyDemand * 365;
     const supplyRatio   = annualDemand > 0 ? annualRunoff / annualDemand : 0;
@@ -214,17 +219,18 @@ export default function JalSetuV6() {
       roofBlocks, weightedC, dp, gwDepth, gwInfo, rechargeColor, monthlyRunoff, waterBalance,
       rScore, rRec, priorityColor, supplyRatio, dryMos, district, rainNum, slopeNum,
       soilType, popNum, buildingType, ffFactor, primaryRoofMaterial,
+      seasonalityIdx, roofAgeYr, monthlyDist,
       mlResult, mlLoading, mlError, mlStatus,
     };
   }, [district, customGW, rainfall, population, slope, firstFlushPct, dryMonths,
-      buildingType, customLPCD, soilType, roofBlocks, mlResult, mlLoading, mlError, mlStatus]);
+      buildingType, customLPCD, soilType, roofAge, roofBlocks, mlResult, mlLoading, mlError, mlStatus]);
 
   const {
     annualRunoff, annualDemand, dailyDemand, lpcd, wse, reliability,
     nonPotableWse, nonPotablePct, tankSize, tankSizeRatio, tankSizeDryPd, totalArea,
     weightedC, dp, gwDepth, gwInfo, rechargeColor, monthlyRunoff, waterBalance,
     rScore, rRec, supplyRatio, dryMos, rainNum, slopeNum,
-    popNum, primaryRoofMaterial,
+    popNum, primaryRoofMaterial, seasonalityIdx, roofAgeYr,
   } = derived;
 
   // ── ML health warm-up — also reduces cold-start latency on free-tier hosts ──
@@ -255,7 +261,7 @@ export default function JalSetuV6() {
       const payload = buildMlPayload({
         rainNum, totalArea, weightedC, firstFlushPct, soilType, gwDepth,
         slopeNum, popNum, lpcd, dryMos, buildingType, primaryRoofMaterial,
-        annualRunoff,
+        annualRunoff, seasonalityIdx, roofAgeYr,
       });
       try {
         const data = await predictHarvest(payload, { signal: controller.signal });
@@ -280,7 +286,8 @@ export default function JalSetuV6() {
       if (mlTimer.current) clearTimeout(mlTimer.current);
     };
   }, [step, rainNum, totalArea, weightedC, firstFlushPct, soilType, gwDepth,
-      slopeNum, popNum, lpcd, dryMos, buildingType, primaryRoofMaterial, annualRunoff]);
+      slopeNum, popNum, lpcd, dryMos, buildingType, primaryRoofMaterial, annualRunoff,
+      seasonalityIdx, roofAgeYr]);
 
   const mlStatusLabel = mlStatus === "online" ? "AI Online"
     : mlStatus === "checking" ? "Checking AI…"
@@ -331,18 +338,18 @@ export default function JalSetuV6() {
       weightedC, annualRunoff, buildingType, popNum, lpcd,
       dailyDemand, annualDemand, supplyRatio, waterBalance,
       tankSize, tankSizeRatio, tankSizeDryPd, dp,
-      wse, reliability, nonPotableWse, rScore, rRec, monthlyRunoff, mlPrediction,
+      wse, reliability, nonPotableWse, rScore, rRec, monthlyRunoff, roofAgeYr, mlPrediction,
     });
   }, [district, rainNum, slopeNum, gwDepth, soilType, firstFlushPct, dryMos,
       totalArea, roofBlocks, weightedC, annualRunoff, buildingType, popNum, lpcd,
       dailyDemand, annualDemand, supplyRatio, waterBalance,
       tankSize, tankSizeRatio, tankSizeDryPd, dp,
-      wse, reliability, nonPotableWse, rScore, rRec, monthlyRunoff, mlResult]);
+      wse, reliability, nonPotableWse, rScore, rRec, monthlyRunoff, roofAgeYr, mlResult]);
 
   const stepContent = (
     <div style={{ padding: isMobile ? "1rem" : "1.5rem", flex: 1, overflowY: "auto", WebkitOverflowScrolling: "touch" }}>
-      {step === 1 && <Step1Panel district={district} setDistrict={setDistrict} rainfall={rainfall} setRainfall={setRainfall} slope={slope} setSlope={setSlope} firstFlushPct={firstFlushPct} setFirstFlushPct={setFirstFlushPct} dryMonths={dryMonths} setDryMonths={setDryMonths} customGW={customGW} setCustomGW={setCustomGW} gwInfo={gwInfo} rechargeColor={rechargeColor} annualRunoff={annualRunoff} onLocationConfirm={onLocationConfirm} isMobile={isMobile} />}
-      {step === 2 && <Step2Panel roofBlocks={roofBlocks} addBlock={addBlock} onUpdate={onUpdate} onRemove={onRemove} totalArea={totalArea} weightedC={weightedC} annualRunoff={annualRunoff} />}
+      {step === 1 && <Step1Panel district={district} setDistrict={setDistrict} rainfall={rainfall} setRainfall={setRainfall} slope={slope} setSlope={setSlope} firstFlushPct={firstFlushPct} setFirstFlushPct={setFirstFlushPct} dryMonths={dryMonths} setDryMonths={setDryMonths} customGW={customGW} setCustomGW={setCustomGW} gwInfo={gwInfo} rechargeColor={rechargeColor} annualRunoff={annualRunoff} seasonalityIdx={seasonalityIdx} onLocationConfirm={onLocationConfirm} isMobile={isMobile} />}
+      {step === 2 && <Step2Panel roofBlocks={roofBlocks} addBlock={addBlock} onUpdate={onUpdate} onRemove={onRemove} totalArea={totalArea} weightedC={weightedC} annualRunoff={annualRunoff} roofAge={roofAge} setRoofAge={setRoofAge} />}
       {step === 3 && <Step3Panel buildingType={buildingType} setBuildingType={setBuildingType} population={population} setPopulation={setPopulation} customLPCD={customLPCD} setCustomLPCD={setCustomLPCD} lpcd={lpcd} nonPotablePct={nonPotablePct} dailyDemand={dailyDemand} annualDemand={annualDemand} supplyRatio={supplyRatio} />}
       {step === 4 && <Step4Panel soilType={soilType} setSoilType={setSoilType} rScore={rScore} rRec={rRec} />}
     </div>

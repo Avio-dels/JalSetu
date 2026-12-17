@@ -7,7 +7,7 @@ const LocationPicker = lazy(() => import("../LocationPicker"));
 
 export default function Step1Panel({ district, setDistrict, rainfall, setRainfall, slope, setSlope,
   firstFlushPct, setFirstFlushPct, dryMonths, setDryMonths, customGW, setCustomGW,
-  gwInfo, rechargeColor, annualRunoff, onLocationConfirm, isMobile }) {
+  gwInfo, rechargeColor, annualRunoff, seasonalityIdx, onLocationConfirm, isMobile }) {
 
   const onRainfall   = useCallback((v) => setRainfall(v),   [setRainfall]);
   const onSlope      = useCallback((v) => setSlope(v),      [setSlope]);
@@ -71,7 +71,9 @@ export default function Step1Panel({ district, setDistrict, rainfall, setRainfal
       <div style={fieldWrap}>
         <label style={labelStyle}>Annual Rainfall (mm)</label>
         <StableInput key="rainfall" initialValue={rainfall} onCommit={onRainfall} suffix="mm" placeholder="e.g. 870" min={100} max={5000} />
-        <div style={noteStyle}>IMD / Open-Meteo 30-yr district average</div>
+        <div style={noteStyle}>
+          IMD / Open-Meteo 30-yr district average · {Math.round((seasonalityIdx ?? 0.71) * 100)}% of rain falls in the 3 wettest months
+        </div>
       </div>
 
       <div style={fieldWrap}>

@@ -11,6 +11,26 @@ function jsonResponse(status, data) {
 }
 
 describe("buildMlPayload", () => {
+  it("uses legacy defaults when seasonality and roof age are omitted", () => {
+    const payload = buildMlPayload({
+      rainNum: 870,
+      totalArea: 100,
+      weightedC: 0.8,
+      firstFlushPct: 10,
+      soilType: "Black Cotton Soil",
+      gwDepth: 12,
+      slopeNum: 2,
+      popNum: 6,
+      lpcd: 135,
+      dryMos: 8,
+      buildingType: "Residential",
+      primaryRoofMaterial: "RCC / Concrete (Flat)",
+      annualRunoff: 62.6,
+    });
+    expect(payload.seasonality_index).toBe(SEASONALITY_IDX);
+    expect(payload.roof_age_yr).toBe(15);
+  });
+
   it("maps app state to API fields and clamps unsafe values", () => {
     const payload = buildMlPayload({
       rainNum: 870,
@@ -26,11 +46,13 @@ describe("buildMlPayload", () => {
       buildingType: "Residential",
       primaryRoofMaterial: "RCC / Concrete (Flat)",
       annualRunoff: 112.75,
+      seasonalityIdx: 0.7942,
+      roofAgeYr: 22,
     });
 
     expect(payload).toMatchObject({
       rainfall_mm: 870,
-      seasonality_index: SEASONALITY_IDX,
+      seasonality_index: 0.7942,
       total_area_m2: 1,
       runoff_coeff_C: 0.8,
       first_flush_pct: 25,
@@ -40,7 +62,7 @@ describe("buildMlPayload", () => {
       population: 1,
       lpcd: 135,
       dry_months: 8,
-      roof_age_yr: 15,
+      roof_age_yr: 22,
       roof_material: "RCC / Concrete (Flat)",
       soil_type: "Black Cotton Soil",
       building_type: "Residential",

@@ -388,6 +388,11 @@ export default function MlPanel({ ml, loading, error, isMobile, district, status
             )}
           </p>
           <p style={{ margin: "0 0 0.35rem" }}>{deltaSentence}</p>
+          {Number.isFinite(Number(input.seasonality_index)) && Number.isFinite(Number(input.roof_age_yr)) && (
+            <p style={{ margin: "0 0 0.35rem", fontSize: "0.7rem", color: "rgba(255,255,255,0.78)" }}>
+              Based on {district ? `${district}'s` : "your local"} monsoon pattern ({Math.round(Number(input.seasonality_index) * 100)}% of rain in the 3 wettest months) and a {Number(input.roof_age_yr).toFixed(0)}-year-old roof.
+            </p>
+          )}
           <p style={{ margin: 0 }}>
             Best structure for your site: <strong>{structInfo.name}</strong> ({confPct}% confidence).
           </p>

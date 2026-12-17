@@ -13,6 +13,7 @@ const ResultsPanel = memo(function ResultsPanel({ isMobile, derived }) {
     roofBlocks, weightedC, dp, gwDepth, gwInfo, rechargeColor, monthlyRunoff, waterBalance,
     rScore, rRec, priorityColor, supplyRatio, dryMos, district, rainNum, slopeNum,
     soilType, popNum, buildingType,
+    seasonalityIdx, roofAgeYr,
     mlResult, mlLoading, mlError, mlStatus } = derived;
 
   const tabs = [
@@ -264,6 +265,8 @@ const ResultsPanel = memo(function ResultsPanel({ isMobile, derived }) {
             ["Downpipe", `${dp.pipeDia}mm PVC`], ["Peak Flow", `${(dp.peakFlow * 1000).toFixed(2)} L/s`],
             ["WSE", `${wse}%`], ["Reliability", `${reliability}%`], ["Non-Potable Cover", `${nonPotableWse}%`],
             ["Soil Type", soilType], ["GW Depth", `${gwDepth}m BGL`],
+            ["Roof Age", `${roofAgeYr} years`],
+            ["Monsoon Concentration", `${Math.round((seasonalityIdx ?? 0.71) * 100)}% in 3 wettest months`],
             ["Recharge Score", `${rScore}/100`], ["Recharge System", rRec.type], ["Dry Months", `${dryMos} months`],
           ].map(([k, v], i) => (
             <div key={k} style={{
@@ -299,6 +302,8 @@ const ResultsPanel = memo(function ResultsPanel({ isMobile, derived }) {
                   ["Downpipe", `${dp.pipeDia}mm PVC`], ["Peak Flow", `${(dp.peakFlow * 1000).toFixed(2)} L/s`],
                   ["WSE", `${wse}%`], ["Reliability", `${reliability}%`], ["Non-Potable Cover", `${nonPotableWse}%`],
                   ["Soil Type", soilType], ["GW Depth", `${gwDepth}m BGL`],
+                  ["Roof Age", `${roofAgeYr} years`],
+                  ["Monsoon Concentration", `${Math.round((seasonalityIdx ?? 0.71) * 100)}% in 3 wettest months`],
                   ["Recharge Score", `${rScore}/100`], ["Recharge System", rRec.type],
                 ];
                 const text = `JalSetu — Rooftop RWH Assessment\n${"─".repeat(40)}\n${rows.map(([k, v]) => `${k.padEnd(22)} ${v}`).join("\n")}`;
@@ -315,7 +320,7 @@ const ResultsPanel = memo(function ResultsPanel({ isMobile, derived }) {
               onClick={() => {
                 const data = {
                   app: "JalSetu v6", generatedAt: new Date().toISOString(),
-                  site: { district, rainfall: rainNum, slope: slopeNum, firstFlushPct, dryMonths: dryMos, gwDepth, soilType },
+                  site: { district, rainfall: rainNum, slope: slopeNum, firstFlushPct, dryMonths: dryMos, gwDepth, soilType, roofAgeYr, seasonalityIdx },
                   catchment: { totalArea, weightedC, roofBlocks, annualRunoff },
                   demand: { buildingType, population: popNum, lpcd, dailyDemand, annualDemand, supplyRatio },
                   tank: { tankSize, tankSizeRatio, tankSizeDryPd, dims: { L: dp.tankL, B: dp.tankB, D: dp.tankD } },

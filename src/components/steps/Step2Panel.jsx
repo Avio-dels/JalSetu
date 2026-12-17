@@ -1,7 +1,10 @@
-import { C } from "../../constants";
-import { SecTitle, RoofBlockRow } from "../ui";
+import { useCallback } from "react";
+import { C, fieldWrap, labelStyle, noteStyle } from "../../constants";
+import { SecTitle, RoofBlockRow, StableInput } from "../ui";
 
-export default function Step2Panel({ roofBlocks, addBlock, onUpdate, onRemove, totalArea, weightedC, annualRunoff }) {
+export default function Step2Panel({ roofBlocks, addBlock, onUpdate, onRemove, totalArea, weightedC, annualRunoff, roofAge, setRoofAge }) {
+  const onRoofAge = useCallback((v) => setRoofAge(v), [setRoofAge]);
+
   return (
     <div>
       <SecTitle icon="🏗️">Roof Catchment Blocks</SecTitle>
@@ -43,6 +46,12 @@ export default function Step2Panel({ roofBlocks, addBlock, onUpdate, onRemove, t
           <span style={{ fontSize: "1.1rem" }}>+</span> Add Roof Block ({roofBlocks.length}/6)
         </button>
       )}
+
+      <div style={fieldWrap}>
+        <label style={labelStyle}>Roof Age (years)</label>
+        <StableInput key="roofAge" initialValue={roofAge} onCommit={onRoofAge} suffix="yrs" placeholder="e.g. 20" min={0} max={50} />
+        <div style={noteStyle}>Older roofs lose more rainwater to cracks and surface wear — used by the AI estimate</div>
+      </div>
 
       {/* Summary */}
       <div style={{
