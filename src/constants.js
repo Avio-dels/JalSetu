@@ -77,7 +77,7 @@ export const MONTHLY_DIST = [
 // ───────────────────────────────────────────────────────────────────────────────
 // ML Integration (Objective 5) — FastAPI backend serving the trained models.
 // Run `uvicorn ml.app:app --port 8000` to enable ML predictions + SHAP.
-export const ML_API = "http://localhost:8000/api";
+export const ML_API = import.meta.env.VITE_ML_API || "http://localhost:8000/api";
 export const SEASONALITY_IDX =
   MONTHLY_DIST.map(m => m.share).sort((a, b) => b - a).slice(0, 3).reduce((s, x) => s + x, 0);
 

@@ -435,9 +435,17 @@ directly in the browser. If you want to override those endpoints locally, create
 `.env` file in the project root:
 
 ```env
+# Frontend → ML API URL (default: http://localhost:8000/api)
+VITE_ML_API=http://localhost:8000/api
+
+# Optional overrides for map data endpoints
 VITE_OPEN_METEO_BASE=https://archive-api.open-meteo.com/v1/archive
 VITE_SOILGRIDS_BASE=https://rest.soilgrids.org/soilgrids/v2.0
 ```
+
+For hosted deployments set `ALLOWED_ORIGINS` on the ML API service to a
+comma-separated list of frontend origins if you use a custom domain (Vercel,
+Render, and Netlify subdomains are allowed by default).
 
 The app functions without these — district rainfall values fall back to built-in lookup tables.
 

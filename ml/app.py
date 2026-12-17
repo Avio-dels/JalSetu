@@ -93,7 +93,13 @@ app = FastAPI(
     version="0.7.0",
 )
 
-# CORS — allow the Vite dev server and any local origin
+# CORS — allow the Vite dev server, common hosted frontends, and extra origins
+# configured via the comma-separated ALLOWED_ORIGINS environment variable.
+_extra_origins = [
+    origin.strip()
+    for origin in os.environ.get("ALLOWED_ORIGINS", "").split(",")
+    if origin.strip()
+]
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
@@ -103,7 +109,9 @@ app.add_middleware(
         "http://127.0.0.1:4173",
         "http://localhost:3000",
         "http://127.0.0.1:3000",
+        *_extra_origins,
     ],
+    allow_origin_regex=r"https://[a-zA-Z0-9-]+\.(vercel\.app|onrender\.com|netlify\.app)",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
