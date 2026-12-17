@@ -235,7 +235,7 @@ const ResultsPanel = memo(function ResultsPanel({ isMobile, derived }) {
 
       {/* ML Analysis */}
       {activeTab === "ml" && (
-        <MlPanel ml={mlResult} loading={mlLoading} error={mlError} isMobile={isMobile} />
+        <MlPanel ml={mlResult} loading={mlLoading} error={mlError} isMobile={isMobile} district={district} />
       )}
 
       {/* Summary */}
