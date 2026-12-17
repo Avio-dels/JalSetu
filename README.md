@@ -59,6 +59,8 @@
 ---
 ## Live Demo 
 Live Demo (https://jal-setu-puce.vercel.app/)
+
+📄 **Project report:** [PROJECT_REPORT.md](PROJECT_REPORT.md) · [project_report_JalSetu_ML.docx](project_report_JalSetu_ML.docx)
 ## 💡 Why We Built This
 
 India's water crisis is not a supply problem alone — it is an **access-to-expertise problem**.
