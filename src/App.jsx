@@ -1,14 +1,14 @@
 import { useState, useEffect, useCallback, useMemo, useRef, lazy, Suspense } from "react";
 
 import {
-  C, RUNOFF_COEFFICIENTS, BUILDING_TYPES, GW_ZONES, SOIL_DATA,
-  ML_API, SEASONALITY_IDX,
+  C, RUNOFF_COEFFICIENTS, BUILDING_TYPES, GW_ZONES,
 } from "./constants";
 import {
   calcMultiBlockRunoff, calcMonthlyRunoff, calcWaterBalance, calcWSE,
   calcReliability, calcRatioTank, calcDryPeriodTank, calcRechargeScore,
   calcRechargeRec, calcDesignParams,
 } from "./utils/physics";
+import { buildMlPayload, predictHarvest, checkMlHealth } from "./utils/mlClient";
 import { StepBar } from "./components/ui";
 import Step1Panel from "./components/steps/Step1Panel";
 import Step2Panel from "./components/steps/Step2Panel";
@@ -109,6 +109,7 @@ export default function JalSetuV6() {
   const [mlResult,      setMlResult]     = useState(null);
   const [mlLoading,     setMlLoading]    = useState(false);
   const [mlError,       setMlError]      = useState(null);
+  const [mlStatus,      setMlStatus]     = useState("idle");
   const nextId = useRef(saved ? (Math.max(...(saved?.roofBlocks ?? []).map(b => b.id), 0) + 1) : 2);
   const mlTimer = useRef(null);
   const isMobile = screenSize === "mobile";
@@ -213,10 +214,10 @@ export default function JalSetuV6() {
       roofBlocks, weightedC, dp, gwDepth, gwInfo, rechargeColor, monthlyRunoff, waterBalance,
       rScore, rRec, priorityColor, supplyRatio, dryMos, district, rainNum, slopeNum,
       soilType, popNum, buildingType, ffFactor, primaryRoofMaterial,
-      mlResult, mlLoading, mlError,
+      mlResult, mlLoading, mlError, mlStatus,
     };
   }, [district, customGW, rainfall, population, slope, firstFlushPct, dryMonths,
-      buildingType, customLPCD, soilType, roofBlocks, mlResult, mlLoading, mlError]);
+      buildingType, customLPCD, soilType, roofBlocks, mlResult, mlLoading, mlError, mlStatus]);
 
   const {
     annualRunoff, annualDemand, dailyDemand, lpcd, wse, reliability,
@@ -226,49 +227,67 @@ export default function JalSetuV6() {
     popNum, primaryRoofMaterial,
   } = derived;
 
+  // ── ML health warm-up — also reduces cold-start latency on free-tier hosts ──
+  useEffect(() => {
+    const controller = new AbortController();
+    setMlStatus("checking");
+    checkMlHealth({ signal: controller.signal })
+      .then(data => setMlStatus(data?.status === "ready" ? "online" : "offline"))
+      .catch(err => {
+        if (err?.name !== "AbortError") setMlStatus("offline");
+      });
+    return () => controller.abort();
+  }, []);
+
   // ── ML fetch (Objective 5) — calls the FastAPI backend once inputs are final ──
+  // The cleanup aborts stale requests so an older response can never overwrite a
+  // newer prediction after the user edits inputs.
   useEffect(() => {
     if (step !== 4) return;
+    const controller = new AbortController();
+    let active = true;
     if (mlTimer.current) clearTimeout(mlTimer.current);
+
     mlTimer.current = setTimeout(async () => {
+      if (!active) return;
       setMlLoading(true);
       setMlError(null);
-      const payload = {
-        rainfall_mm:       rainNum,
-        seasonality_index: SEASONALITY_IDX,
-        total_area_m2:     Math.max(totalArea, 1),
-        runoff_coeff_C:    weightedC,
-        first_flush_pct:   Math.min(Math.max(firstFlushPct, 0), 25),
-        soil_k_mmhr:       SOIL_DATA[soilType]?.k ?? 0.05,
-        gw_depth_m:        Math.max(gwDepth, 0),
-        slope_pct:         Math.max(slopeNum, 0),
-        population:        Math.max(popNum, 1),
-        lpcd,
-        dry_months:        dryMos,
-        roof_age_yr:       15,
-        roof_material:     primaryRoofMaterial,
-        soil_type:         soilType,
-        building_type:     buildingType,
-        physics_harvest_m3: annualRunoff,
-      };
+      const payload = buildMlPayload({
+        rainNum, totalArea, weightedC, firstFlushPct, soilType, gwDepth,
+        slopeNum, popNum, lpcd, dryMos, buildingType, primaryRoofMaterial,
+        annualRunoff,
+      });
       try {
-        const res = await fetch(`${ML_API}/predict`, {
-          method:  "POST",
-          headers: { "Content-Type": "application/json" },
-          body:    JSON.stringify(payload),
-        });
-        if (!res.ok) throw new Error(`Server responded ${res.status}`);
-        const data = await res.json();
+        const data = await predictHarvest(payload, { signal: controller.signal });
+        if (!active) return;
         setMlResult(data);
+        setMlStatus("online");
       } catch (err) {
+        if (!active || err?.name === "AbortError") return;
         setMlError(err?.message || "Network error");
+        // A 4xx means the service is reachable but rejected the input; only
+        // network failures, timeouts, 429 and 5xx mean the service is offline.
+        const rejectedInput = err?.status >= 400 && err.status < 500 && err.status !== 429;
+        setMlStatus(rejectedInput ? "online" : "offline");
       } finally {
-        setMlLoading(false);
+        if (active) setMlLoading(false);
       }
     }, 450);
-    return () => { if (mlTimer.current) clearTimeout(mlTimer.current); };
+
+    return () => {
+      active = false;
+      controller.abort();
+      if (mlTimer.current) clearTimeout(mlTimer.current);
+    };
   }, [step, rainNum, totalArea, weightedC, firstFlushPct, soilType, gwDepth,
       slopeNum, popNum, lpcd, dryMos, buildingType, primaryRoofMaterial, annualRunoff]);
+
+  const mlStatusLabel = mlStatus === "online" ? "AI Online"
+    : mlStatus === "checking" ? "Checking AI…"
+    : mlStatus === "offline" ? "AI Offline" : "AI Idle";
+  const mlStatusColor = mlStatus === "online" ? C.rechargeGreen
+    : mlStatus === "checking" ? C.soilAmber
+    : mlStatus === "offline" ? C.overflowRed : C.concreteGrey;
 
   const steps = ["Site & Rain", "Roof Blocks", "Demand", "Subsurface"];
 
@@ -439,6 +458,27 @@ export default function JalSetuV6() {
               <div>Multi-Block WSE Engine</div>
             </div>
           )}
+          <div
+            title={`AI service status: ${mlStatusLabel}`}
+            aria-label={`AI service status: ${mlStatusLabel}`}
+            style={{
+              display: "flex", alignItems: "center", gap: "0.35rem",
+              padding: isMobile ? "0.3rem 0.45rem" : "0.28rem 0.65rem",
+              borderRadius: "100px", background: "rgba(255,255,255,0.1)",
+              border: "1px solid rgba(255,255,255,0.18)",
+            }}
+          >
+            <span style={{
+              width: "7px", height: "7px", borderRadius: "50%",
+              background: mlStatusColor, boxShadow: `0 0 6px ${mlStatusColor}`, flexShrink: 0,
+            }} />
+            {!isMobile && (
+              <span style={{
+                fontSize: "0.56rem", color: "#fff", fontWeight: 600,
+                letterSpacing: "0.04em", whiteSpace: "nowrap",
+              }}>{mlStatusLabel}</span>
+            )}
+          </div>
           <button
             onClick={() => setShowHelp(true)}
             title="Help & Instructions"

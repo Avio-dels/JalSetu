@@ -13,7 +13,7 @@ const ResultsPanel = memo(function ResultsPanel({ isMobile, derived }) {
     roofBlocks, weightedC, dp, gwDepth, gwInfo, rechargeColor, monthlyRunoff, waterBalance,
     rScore, rRec, priorityColor, supplyRatio, dryMos, district, rainNum, slopeNum,
     soilType, popNum, buildingType,
-    mlResult, mlLoading, mlError } = derived;
+    mlResult, mlLoading, mlError, mlStatus } = derived;
 
   const tabs = [
     { id:"overview",    label:"Overview" },
@@ -235,7 +235,7 @@ const ResultsPanel = memo(function ResultsPanel({ isMobile, derived }) {
 
       {/* ML Analysis */}
       {activeTab === "ml" && (
-        <MlPanel ml={mlResult} loading={mlLoading} error={mlError} isMobile={isMobile} district={district} />
+        <MlPanel ml={mlResult} loading={mlLoading} error={mlError} isMobile={isMobile} district={district} status={mlStatus} />
       )}
 
       {/* Summary */}

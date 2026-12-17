@@ -10,8 +10,10 @@ Shared helpers for volume regressor and structure classifier:
 """
 
 from __future__ import annotations
+import hashlib
 import json
 import os
+from datetime import datetime, timezone
 import joblib
 import numpy as np
 import pandas as pd
@@ -27,6 +29,10 @@ PROCESSED  = os.path.join(ML_ROOT, "data", "processed")
 ARTIFACTS  = os.path.join(ML_ROOT, "artifacts")
 
 DATASET_CSV = os.path.join(PROCESSED, "jalsetu_ml_dataset.csv")
+MANIFEST_PATH = os.path.join(ARTIFACTS, "manifest.json")
+
+# Bump whenever the feature set, training data or hyperparameters change.
+MODEL_VERSION = "rf-v7"
 
 # ── feature columns (mirrors build_dataset.py DATA_DICTIONARY) ────────────────
 # These are the columns used as INPUT features for the models.
@@ -213,3 +219,66 @@ def load_model(name: str) -> Pipeline:
     """Load fitted pipeline from ARTIFACTS/{name}.joblib."""
     path = os.path.join(ARTIFACTS, f"{name}.joblib")
     return joblib.load(path)
+
+
+def file_sha256(path: str) -> str:
+    """Streaming SHA-256 digest of a file."""
+    digest = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def write_model_manifest(model_version: str = MODEL_VERSION) -> str:
+    """
+    Write `ml/artifacts/manifest.json` describing the trained artifacts.
+
+    The API uses this manifest to expose a reproducible model version and to
+    verify that the joblib files on disk match what was trained. It is written
+    after every `python -m ml.models` run, so Render/CI builds stay in sync.
+    """
+    artifact_names = ["volume_regressor.joblib", "structure_classifier.joblib"]
+    artifacts = {}
+    for name in artifact_names:
+        path = os.path.join(ARTIFACTS, name)
+        if not os.path.exists(path):
+            raise FileNotFoundError(f"Cannot write manifest — missing artifact: {path}")
+        artifacts[name] = {
+            "sha256": file_sha256(path),
+            "bytes": os.path.getsize(path),
+        }
+
+    dataset = {}
+    if os.path.exists(DATASET_CSV):
+        dataset = {
+            "file": os.path.basename(DATASET_CSV),
+            "sha256": file_sha256(DATASET_CSV),
+            "bytes": os.path.getsize(DATASET_CSV),
+        }
+
+    manifest = {
+        "model_version": model_version,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "artifacts": artifacts,
+        "dataset": dataset,
+        "features": {
+            "numeric": NUMERIC_FEATURES,
+            "categorical": CATEGORIC_FEATURES,
+            "volume_numeric": VOLUME_NUMERIC_FEATURES,
+        },
+    }
+    for key, filename in (
+        ("volume_eval", "volume_eval.json"),
+        ("structure_eval", "structure_eval.json"),
+        ("validation_vs_physics", "validation_vs_physics.json"),
+    ):
+        path = os.path.join(ARTIFACTS, filename)
+        if os.path.exists(path):
+            try:
+                with open(path, encoding="utf-8") as f:
+                    manifest[key] = json.load(f)
+            except (OSError, json.JSONDecodeError):
+                pass
+
+    return write_json(MANIFEST_PATH, manifest)

@@ -297,9 +297,15 @@ prediction auditable.
 
 | Method | Endpoint | Purpose |
 |---|---|---|
-| `GET` | `/health` / `/api/health` | Service and model readiness |
-| `POST` | `/api/predict` | Volume prediction, structure recommendation, SHAP explanation |
-| `GET` | `/api/shap/global` | Global feature importance (cached) |
+| `GET` | `/health` | Lightweight liveness probe (always `200`, no model access) |
+| `GET` | `/api/health` | Readiness probe — `503` until models load; reports model version, SHA-256 checksums and cache stats |
+| `POST` | `/api/predict` | Volume prediction, structure recommendation, SHAP explanation (strict validation, rate-limited, cached) |
+
+Operational hardening: models are preloaded during startup (FastAPI lifespan), artifact
+checksums from `ml/artifacts/manifest.json` are verified on load, categorical inputs are
+pinned to training enums, predictions are LRU-cached (`X-Cache: HIT/MISS`), per-IP sliding
+window rate limiting returns `429` with `Retry-After`, and every request is logged as a
+structured JSON line with a request ID and latency (`X-Request-ID`, `X-Response-Time-Ms`).
 
 ### Data pipeline provenance
 
@@ -404,6 +410,9 @@ npm run preview
 # Lint (oxlint)
 npm run lint
 
+# Unit + component tests (Vitest)
+npm test
+
 # Deploy the /dist folder to your gh-pages branch
 ```
 
@@ -423,10 +432,19 @@ python -m ml.models                      # Objectives 2–4 — train + SHAP + v
 python -m uvicorn ml.app:app --port 8000
 ```
 
+Backend tests use pytest + FastAPI's TestClient:
+
+```bash
+python -m pip install -r ml/requirements-dev.txt
+python -m pytest tests -q
+```
+
 Trained artifacts are written under `ml/artifacts/` (gitignored; regenerate with
-`python -m ml.models`). The frontend automatically calls
-`http://localhost:8000/api/predict` once all four steps have valid inputs. The app
-still works if the API is offline; the ML tab shows setup instructions instead.
+`python -m ml.models`, which also writes `manifest.json` with the model version and
+SHA-256 checksums). The frontend automatically calls
+`http://localhost:8000/api/predict` once all four steps have valid inputs, retries once
+on transient failures, and aborts stale requests when inputs change. The app still works
+if the API is offline; the header shows AI status and the ML tab shows setup instructions.
 
 ### Environment Variables (optional)
 
@@ -444,8 +462,34 @@ VITE_SOILGRIDS_BASE=https://rest.soilgrids.org/soilgrids/v2.0
 ```
 
 For hosted deployments set `ALLOWED_ORIGINS` on the ML API service to a
-comma-separated list of frontend origins if you use a custom domain (Vercel,
-Render, and Netlify subdomains are allowed by default).
+comma-separated list of frontend origins. Wildcard subdomain matching is disabled by
+default, so the deployed frontend origin must be listed explicitly (for example
+`ALLOWED_ORIGINS=https://jal-setu-puce.vercel.app,https://jalsetu.onrender.com`). Local dev
+origins on `localhost`/`127.0.0.1` ports `3000`, `4173`, and `5173` are always allowed.
+`ALLOWED_ORIGIN_REGEX` is available as an optional escape hatch.
+
+Backend tuning variables (optional):
+
+```env
+# Per-IP requests per minute (default 60); health probes are exempt
+RATE_LIMIT_PER_MINUTE=60
+# LRU cache entries for complete prediction responses (default 256)
+PREDICT_CACHE_SIZE=256
+# Optional regex fallback for additional frontend origins
+ALLOWED_ORIGIN_REGEX=
+```
+
+### Deployment (Render)
+
+Run two services from the same repository:
+
+- **ML API (Web Service, Python 3.11)** — Build:
+  `python -m pip install -r ml/requirements.txt && python -m ml.models` ·
+  Start: `python -m uvicorn ml.app:app --host 0.0.0.0 --port $PORT` ·
+  Health check: `/api/health` · Env: `PYTHON_VERSION=3.11.9`,
+  `ALLOWED_ORIGINS=https://<your-frontend-origin>`.
+- **Frontend (Static Site)** — Build: `npm ci && npm run build` · Publish: `dist` ·
+  Env: `VITE_ML_API=https://<your-ml-service>.onrender.com/api`.
 
 The app functions without these — district rainfall values fall back to built-in lookup tables.
 
@@ -461,7 +505,10 @@ JalSetu-AI/
 │   ├── constants.js             # Design tokens, standards tables, ML API config, shared styles
 │   ├── utils/
 │   │   ├── physics.js           # Hydrological engine (runoff, water balance, sizing, recharge)
+│   │   ├── mlClient.js          # ML payload builder + fetch client (abort, timeout, retry)
+│   │   ├── physics.test.js      # Vitest unit tests for the calculation engine
 │   │   └── generatePDF.js       # jsPDF A4 report incl. ML prediction section (lazy-loaded)
+│   ├── App.test.jsx             # Smoke test: 4 steps, results tabs, ML tab, PDF export
 │   └── components/
 │       ├── ui.jsx               # StableInput, StableSelect, RoofBlockRow, MetricCard, Chart atoms
 │       ├── steps/Step1Panel.jsx # Location & rainfall (lazy-loads map picker)
@@ -494,9 +541,12 @@ JalSetu-AI/
 │   │   ├── train_structure.py   # RandomForestClassifier → structure_classifier.joblib
 │   │   ├── shap_analysis.py     # TreeExplainer (global + local) → SHAP CSVs
 │   │   └── validate_vs_physics.py # ML vs fixed-C physics benchmark report
-│   ├── app.py                   # Objective 5 — FastAPI backend (models + SHAP)
-│   ├── artifacts/               # Trained models, eval JSONs, SHAP CSVs (gitignored)
+│   ├── app.py                   # Objective 5 — FastAPI backend (models + SHAP + hardening)
+│   ├── requirements-dev.txt     # Backend test dependencies (pytest, httpx)
+│   ├── artifacts/               # Trained models, manifest.json, eval JSONs, SHAP CSVs (gitignored)
 │   └── reports/                 # cleaning_log.md · dataset_summary.md · ml_vs_physics_report.md
+├── tests/                       # Backend pytest suite (API contract, validation, cache, limits)
+├── .github/workflows/ci.yml     # GitHub Actions: frontend lint/test/build + backend train/test
 ├── index.html
 ├── vite.config.js
 ├── package.json
@@ -612,6 +662,10 @@ Osmanabad receives ~787 mm annual rainfall, representative of the target semi-ar
 
 ### Phase 3 — Planned
 - [x] FastAPI ML backend serving Random Forest models + SHAP
+- [x] Backend hardening — startup preload, 503 readiness, checksummed model manifest, enum validation, rate limiting, prediction cache, structured logs
+- [x] Automated tests + GitHub Actions CI (pytest + Vitest + build)
+- [x] Frontend request safety — abort stale requests, timeout + single retry, AI status indicator
+- [x] npm audit vulnerabilities resolved
 - [ ] PostgreSQL assessment database
 - [ ] GPS auto-detect → Open-Meteo live data
 - [ ] Satellite roof area extraction (Google Earth Engine)

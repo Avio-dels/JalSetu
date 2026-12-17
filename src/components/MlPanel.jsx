@@ -241,7 +241,7 @@ function WhyBox({ label, value, sub, color }) {
 }
 
 // ─── MAIN PANEL ───────────────────────────────────────────────────────────────
-export default function MlPanel({ ml, loading, error, isMobile, district }) {
+export default function MlPanel({ ml, loading, error, isMobile, district, status }) {
   const [showAllFactors, setShowAllFactors] = useState(false);
 
   const card = (bg, border, title, body) => (
@@ -269,7 +269,7 @@ export default function MlPanel({ ml, loading, error, isMobile, district }) {
   if (error && !ml) return (
     <div style={{ background: `${C.soilAmber}0a`, border: `1px dashed ${C.soilAmber}50`, borderRadius: "14px", padding: "1.5rem" }}>
       <div style={{ fontSize: "0.95rem", fontWeight: 700, color: C.soilAmber, marginBottom: "0.4rem" }}>
-        AI analysis isn't available right now
+        {status === "offline" ? "AI service is offline" : "AI analysis isn't available right now"}
       </div>
       <div style={{ fontSize: "0.75rem", color: C.structGrey, lineHeight: 1.7, marginBottom: "0.5rem" }}>
         The standard engineering results in the other tabs are still valid. The AI service could not be reached
